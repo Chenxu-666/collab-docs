@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import api from '@/api'
-import { useUserStore } from '@/stores/user'
 import { useUiStore } from '@/stores/ui'
+import AppIcon from '@/components/AppIcon.vue'
 
-const userStore = useUserStore()
 const ui = useUiStore()
 const tab = ref<'documents' | 'images' | 'pitfalls'>('documents')
 const docs = ref<any[]>([])
@@ -44,14 +43,14 @@ onMounted(load)
     <div class="page-head">
       <div>
         <h2>回收站</h2>
-        <div class="desc">软删除内容可恢复；彻底删除仅超级管理员可执行</div>
+        <div class="desc">软删除内容可恢复；彻底删除不可恢复</div>
       </div>
     </div>
 
     <div class="album-tabs">
       <button class="album-tab" :class="{ active: tab === 'documents' }" @click="switchTab('documents')">文档</button>
       <button class="album-tab" :class="{ active: tab === 'images' }" @click="switchTab('images')">图片</button>
-      <button class="album-tab" :class="{ active: tab === 'pitfalls' }" @click="switchTab('pitfalls')">避坑项</button>
+      <button class="album-tab" :class="{ active: tab === 'pitfalls' }" @click="switchTab('pitfalls')">避坑卡片</button>
     </div>
 
     <div class="card">
@@ -65,30 +64,30 @@ onMounted(load)
                 <td>文档</td>
                 <td><div class="ops">
                   <button class="btn btn-soft btn-sm" @click="restore('documents', d.id)">恢复</button>
-                  <button v-if="userStore.isSuperAdmin" class="btn btn-danger btn-sm" @click="permanent('documents', d.id, d.title)">彻底删除</button>
+                  <button class="btn btn-danger btn-sm" @click="permanent('documents', d.id, d.title)">彻底删除</button>
                 </div></td>
               </tr>
-              <tr v-if="!docs.length"><td colspan="3"><div class="empty"><div class="big">🗑</div>回收站暂无文档</div></td></tr>
+              <tr v-if="!docs.length"><td colspan="3"><div class="empty"><div class="big"><AppIcon name="trash" :size="40" /></div>回收站暂无文档</div></td></tr>
             </template>
             <template v-else-if="tab === 'images'">
               <tr v-for="i in images" :key="i.id">
                 <td><b>{{ i.title }}</b></td><td>图片</td>
                 <td><div class="ops">
                   <button class="btn btn-soft btn-sm" @click="restore('images', i.id)">恢复</button>
-                  <button v-if="userStore.isSuperAdmin" class="btn btn-danger btn-sm" @click="permanent('images', i.id, i.title)">彻底删除</button>
+                  <button class="btn btn-danger btn-sm" @click="permanent('images', i.id, i.title)">彻底删除</button>
                 </div></td>
               </tr>
-              <tr v-if="!images.length"><td colspan="3"><div class="empty"><div class="big">🗑</div>回收站暂无图片</div></td></tr>
+              <tr v-if="!images.length"><td colspan="3"><div class="empty"><div class="big"><AppIcon name="trash" :size="40" /></div>回收站暂无图片</div></td></tr>
             </template>
             <template v-else>
               <tr v-for="p in pitfalls" :key="p.id">
-                <td><b>{{ p.title }}</b></td><td>避坑项</td>
+                <td><b>{{ p.title || (p.content || '').slice(0, 30) }}</b></td><td>避坑卡片</td>
                 <td><div class="ops">
                   <button class="btn btn-soft btn-sm" @click="restore('pitfalls', p.id)">恢复</button>
-                  <button v-if="userStore.isSuperAdmin" class="btn btn-danger btn-sm" @click="permanent('pitfalls', p.id, p.title)">彻底删除</button>
+                  <button class="btn btn-danger btn-sm" @click="permanent('pitfalls', p.id, p.title || (p.content || '').slice(0, 30))">彻底删除</button>
                 </div></td>
               </tr>
-              <tr v-if="!pitfalls.length"><td colspan="3"><div class="empty"><div class="big">🗑</div>回收站暂无避坑项</div></td></tr>
+              <tr v-if="!pitfalls.length"><td colspan="3"><div class="empty"><div class="big"><AppIcon name="trash" :size="40" /></div>回收站暂无避坑卡片</div></td></tr>
             </template>
           </tbody>
         </table>

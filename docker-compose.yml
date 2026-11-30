@@ -26,9 +26,9 @@ services:
       ONLYOFFICE_SECRET: ${ONLYOFFICE_SECRET:-onlyoffice-shared-secret}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
-      INITIAL_SUPER_ADMIN_USERNAME: ${INITIAL_SUPER_ADMIN_USERNAME:-}
-      INITIAL_SUPER_ADMIN_PASSWORD: ${INITIAL_SUPER_ADMIN_PASSWORD:-}
-      INITIAL_SUPER_ADMIN_NAME: ${INITIAL_SUPER_ADMIN_NAME:-超级管理员}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-jingjing}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-WENjing202623}
+      ADMIN_NAME: ${ADMIN_NAME:-管理员}
     volumes:
       - file_data:/app/data/files
     ports:

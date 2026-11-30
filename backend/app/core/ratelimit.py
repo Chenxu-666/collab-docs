@@ -48,6 +48,3 @@ login_limiter = SlidingWindowLimiter(
     window_seconds=RATE_LIMIT_WINDOW,
     lock_seconds=RATE_LIMIT_LOCK,
 )
-
-# 注册：每小时最多 20 次（按 IP）
-register_limiter = SlidingWindowLimiter(max_attempts=20, window_seconds=3600, lock_seconds=3600)

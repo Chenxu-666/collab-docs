@@ -25,15 +25,12 @@ def _resolve_user(cred: HTTPAuthorizationCredentials | None, db: Session) -> Use
     return user
 
 
-def _authenticated_user(cred: HTTPAuthorizationCredentials | None, db: Session,
-                        allow_password_change: bool = False) -> User:
+def _authenticated_user(cred: HTTPAuthorizationCredentials | None, db: Session) -> User:
     user = _resolve_user(cred, db)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "未登录或登录已过期")
     if user.status != "active":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "账号未激活或已停用")
-    if user.must_change_pwd and not allow_password_change:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "请先修改初始密码")
     return user
 
 
@@ -42,13 +39,6 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     return _authenticated_user(cred, db)
-
-
-def get_current_user_for_password_change(
-    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    db: Session = Depends(get_db),
-) -> User:
-    return _authenticated_user(cred, db, allow_password_change=True)
 
 
 def get_current_user_optional(
@@ -70,7 +60,5 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def require_super_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != ROLE_SUPER_ADMIN:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "仅超级管理员可执行此操作")
-    return user
+# 单管理员模式下，管理员即拥有全部维护权限（彻底删除等）。
+require_super_admin = require_admin

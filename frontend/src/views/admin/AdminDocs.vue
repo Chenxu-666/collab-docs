@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import { useUiStore } from '@/stores/ui'
+import AppIcon from '@/components/AppIcon.vue'
 
 const router = useRouter()
 const ui = useUiStore()
@@ -92,6 +93,24 @@ async function download(d: any) {
   } catch (e: any) { ui.toast(e.message, 'error') }
 }
 
+// 替换文档文件：重新上传生成新版本
+const repDoc = ref<any>(null)
+const repInput = ref<HTMLInputElement | null>(null)
+function openReplace(d: any) { repDoc.value = d; repInput.value?.click() }
+async function onReplacePick(e: Event) {
+  const t = e.target as HTMLInputElement
+  const f = t.files?.[0]
+  if (!f || !repDoc.value) { t.value = ''; return }
+  if (!confirm(`确认用「${f.name}」替换文档「${repDoc.value.title}」？将生成新版本。`)) { t.value = ''; return }
+  try {
+    const fd = new FormData()
+    fd.append('file', f)
+    await api.post(`/documents/${repDoc.value.id}/replace`, fd, { timeout: 0 })
+    ui.toast(repDoc.value.status === 'published' ? '替换成功，已自动发布新版本' : '替换成功（新版本已生成）')
+    await load()
+  } catch (e: any) { ui.toast(e.message, 'error') } finally { t.value = ''; repDoc.value = null }
+}
+
 async function act(d: any, action: string) {
   const map: Record<string, string> = { publish: '发布', withdraw: '撤回', trash: '删除' }
   if (action === 'trash' && !confirm(`确认删除文档「${d.title}」？删除后进入回收站，用户端将不可见。`)) return
@@ -146,7 +165,7 @@ async function saveEdit() {
       <div class="tbl-wrap">
         <table class="tbl">
           <thead>
-            <tr><th>文档</th><th class="hide-m">大小</th><th>版本</th><th>状态</th><th class="hide-m">更新时间</th><th style="width:300px">操作</th></tr>
+            <tr><th>文档</th><th class="hide-m">大小</th><th>版本</th><th>状态</th><th class="hide-m">更新时间</th><th style="width:360px">操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="d in docs" :key="d.id">
@@ -165,7 +184,8 @@ async function saveEdit() {
               <td class="hide-m" style="color:var(--sub)">{{ timeOf(d.updated_at) }}</td>
               <td>
                 <div class="ops">
-                  <button class="btn btn-soft btn-sm" @click="router.push(`/admin/docs/${d.id}/edit`)">编辑</button>
+                  <button class="btn btn-soft btn-sm" @click="router.push(`/admin/docs/${d.id}`)">查看</button>
+                  <button class="btn btn-soft btn-sm" @click="openReplace(d)">替换</button>
                   <button class="btn btn-ghost btn-sm" @click="openEdit(d)">信息</button>
                   <button class="btn btn-ghost btn-sm" @click="openVersions(d)">版本</button>
                   <button class="btn btn-ghost btn-sm" @click="download(d)">下载</button>
@@ -175,11 +195,13 @@ async function saveEdit() {
                 </div>
               </td>
             </tr>
-            <tr v-if="!loading && !docs.length"><td colspan="6"><div class="empty"><div class="big">📄</div>暂无文档</div></td></tr>
+            <tr v-if="!loading && !docs.length"><td colspan="6"><div class="empty"><div class="big"><AppIcon name="doc" :size="40" /></div>暂无文档</div></td></tr>
           </tbody>
         </table>
       </div>
     </div>
+
+    <input ref="repInput" type="file" accept=".docx,.pdf" style="display:none" @change="onReplacePick" />
 
     <!-- 上传 -->
     <div v-if="showUpload" class="modal-mask" @click.self="showUpload = false">
@@ -187,7 +209,7 @@ async function saveEdit() {
         <div class="modal-head"><b>上传文档</b><button class="icon-btn" @click="showUpload = false">✕</button></div>
         <div class="modal-body">
           <div class="up-zone" @click="fileInput?.click()">
-            <span class="big">📄</span>
+            <span class="big"><AppIcon name="doc" :size="34" /></span>
             <div>{{ upFile ? upFile.name : '点击选择文件上传' }}</div>
             <div class="fmt">支持 docx / pdf，单文件 ≤ 100MB</div>
           </div>

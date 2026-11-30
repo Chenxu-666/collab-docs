@@ -7,3 +7,4 @@ python-multipart>=0.0.9
 Pillow>=10.0
 pymysql>=1.1
 python-dotenv>=1.0
+pypdf>=3.0

@@ -167,6 +167,57 @@ def upload_document(
     return _doc_out(doc)
 
 
+@router.post("/{doc_id}/replace")
+def replace_document(
+    doc_id: int,
+    file: UploadFile = File(...),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
+    """替换文档内容：上传新文件生成新版本，标题/分类保持不变。"""
+    doc = db.get(Document, doc_id)
+    if doc is None or doc.status == STATUS_TRASHED:
+        raise HTTPException(404, "文档不存在")
+    filename = file.filename or "未命名"
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "docx"
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(400, "仅支持 docx / pdf 格式（doc/wps 请先另存为 docx）")
+    raw = file.file.read()
+    if len(raw) > 100 * 1024 * 1024:
+        raise HTTPException(400, "文件超过 100MB 上限")
+    if ext == "docx":
+        try:
+            import zipfile
+            from io import BytesIO
+            with zipfile.ZipFile(BytesIO(raw)) as z:
+                z.read("word/document.xml")
+        except Exception:
+            raise HTTPException(400, "不是有效的 docx 文件")
+    else:
+        if not raw[:5].startswith(b"%PDF-"):
+            raise HTTPException(400, "不是有效的 PDF 文件")
+
+    new_no = _allocate_version(db, doc)
+    work_ext = "pdf" if ext == "pdf" else "docx"
+    storage.save(f"documents/{doc_id}/versions/v{new_no}.{work_ext}", raw)
+    db.add(DocumentVersion(document_id=doc_id, version_no=new_no,
+                          file_path=f"documents/{doc_id}/versions/v{new_no}.{work_ext}",
+                          file_size=len(raw), operator_id=admin.id))
+    doc.ext = ext
+    doc.current_version = new_no
+    doc.size = len(raw)
+    doc.summary = extract_pdf_text(raw)[:200] if ext == "pdf" else extract_text(raw)[:200]
+    # 已发布文档替换后自动发布新版本，保持用户端看到最新内容。
+    if doc.status == STATUS_PUBLISHED:
+        doc.published_version_no = new_no
+    doc.updated_at = datetime.now()
+    record_audit(db, admin, "replace", "document", doc_id, f"{doc.title}.{doc.ext}",
+                 detail={"version": new_no}, ip=request.client.host if request else "")
+    db.commit()
+    return _doc_out(doc)
+
+
 @router.get("/{doc_id}/versions")
 def list_versions(doc_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     doc = db.get(Document, doc_id)
@@ -233,6 +284,32 @@ def preview_document(doc_id: int, user: User | None = Depends(get_current_user_o
     return {"id": doc.id, "title": doc.title, "ext": doc.ext, "status": doc.status,
             "summary": doc.summary, "version": version, "text": text,
             "updated_at": doc.updated_at.isoformat()}
+
+
+@router.get("/{doc_id}/file")
+def get_document_file(doc_id: int, user: User | None = Depends(get_current_user_optional),
+                      db: Session = Depends(get_db)):
+    """公开只读文件流：返回已发布（或管理员当前）版本的原始字节，供在线渲染。"""
+    doc = db.get(Document, doc_id)
+    if doc is None:
+        raise HTTPException(404, "文档不存在")
+    admin = user is not None and user.role in ("admin", "super_admin")
+    if not admin and doc.status != STATUS_PUBLISHED:
+        raise HTTPException(404, "文档不存在或未发布")
+    version = doc.current_version if admin else (doc.published_version_no or doc.current_version)
+    v = db.execute(
+        select(DocumentVersion).where(
+            DocumentVersion.document_id == doc_id, DocumentVersion.version_no == version
+        )
+    ).scalar_one_or_none()
+    if v is None:
+        raise HTTPException(404, "文件不存在")
+    data = storage.read(v.file_path)
+    fext = v.file_path.rsplit(".", 1)[-1] if "." in v.file_path else "docx"
+    mime = ("application/pdf" if fext == "pdf"
+            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    return Response(content=data, media_type=mime,
+                    headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(f'{doc.title}.{fext}')}"})
 
 
 @router.get("/{doc_id}/content")

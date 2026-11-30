@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { publicApi } from '@/api'
+import AppIcon from '@/components/AppIcon.vue'
 
 const router = useRouter()
 const q = ref('')
@@ -84,25 +85,25 @@ onMounted(load)
       </div>
     </section>
 
-    <!-- 重点避坑 -->
+    <!-- 避坑指南 -->
     <section v-if="pitfalls.length" class="block">
       <div class="block-head">
-        <h2>重点避坑项</h2>
+        <h2>避坑指南</h2>
         <button class="more" @click="router.push('/pitfalls')">查看全部 →</button>
       </div>
       <div class="pit-grid">
         <div v-for="p in pitfalls" :key="p.id" class="card card-hover pit-card" @click="router.push('/pitfalls')">
-          <span class="badge" :class="p.risk_level === 'high' ? 'badge-red' : p.risk_level === 'medium' ? 'badge-amber' : 'badge-green'">
-            {{ p.risk_level === 'high' ? '高风险' : p.risk_level === 'medium' ? '中风险' : '低风险' }}
-          </span>
-          <div class="pit-title">{{ p.title }}</div>
-          <div class="pit-advice">{{ p.advice }}</div>
+          <div v-if="p.tags?.length" class="pit-tags">
+            <span v-for="t in p.tags.slice(0, 2)" :key="t" class="badge badge-blue">{{ t }}</span>
+          </div>
+          <div class="pit-title">{{ p.title || (p.content || '').slice(0, 24) }}</div>
+          <div class="pit-advice">{{ p.content }}</div>
         </div>
       </div>
     </section>
 
     <div v-if="!docs.length && !images.length && !pitfalls.length" class="empty">
-      <div class="big">🏠</div>暂无公开内容
+      <div class="big"><AppIcon name="home" :size="40" /></div>暂无公开内容
     </div>
   </div>
 </template>
@@ -137,10 +138,17 @@ onMounted(load)
 .img-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 12px 10px; color: #fff; font-size: 13px; background: linear-gradient(transparent, rgba(0,0,0,.6)); }
 .pit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .pit-card { padding: 20px; cursor: pointer; }
-.pit-title { font-weight: 600; font-size: 15.5px; margin: 12px 0 8px; }
+.pit-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.pit-title { font-weight: 600; font-size: 15.5px; margin: 10px 0 8px; }
 .pit-advice { color: var(--sub); font-size: 13.5px; line-height: 1.65; height: 44px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 @media (max-width: 768px) {
-  .hero h1 { font-size: 26px; }
-  .img-strip { grid-template-columns: repeat(2, 1fr); }
+  .hero { padding: 32px 14px 24px; }
+  .hero h1 { font-size: 25px; }
+  .hero p { font-size: 14px; margin: 12px auto 20px; }
+  .search-bar { gap: 8px; }
+  .search-bar .btn { padding: 0 18px; }
+  .img-strip { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .block { margin-top: 26px; }
+  .block-head h2 { font-size: 17px; }
 }
 </style>

@@ -29,9 +29,11 @@ ONLYOFFICE_URL = _get("ONLYOFFICE_URL", "").rstrip("/")
 _DEV_ONLYOFFICE_SECRET = "dev-only-onlyoffice-secret-change-me-1234567890"
 ONLYOFFICE_SECRET = _get("ONLYOFFICE_SECRET", _DEV_ONLYOFFICE_SECRET)
 APP_BASE_URL = _get("APP_BASE_URL", "http://localhost:8000").rstrip("/")
-INITIAL_SUPER_ADMIN_USERNAME = _get("INITIAL_SUPER_ADMIN_USERNAME", "")
-INITIAL_SUPER_ADMIN_PASSWORD = _get("INITIAL_SUPER_ADMIN_PASSWORD", "")
-INITIAL_SUPER_ADMIN_NAME = _get("INITIAL_SUPER_ADMIN_NAME", "超级管理员")
+
+# 唯一管理员账号（单管理员模式，用户端无需登录注册）。
+ADMIN_USERNAME = _get("ADMIN_USERNAME", "jingjing")
+ADMIN_PASSWORD = _get("ADMIN_PASSWORD", "WENjing202623")
+ADMIN_NAME = _get("ADMIN_NAME", "管理员")
 
 CORS_ORIGINS = [o.strip() for o in _get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 

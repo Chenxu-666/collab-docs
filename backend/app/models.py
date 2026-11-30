@@ -100,6 +100,7 @@ class Image(Base):
     thumb_path: Mapped[str] = mapped_column(String(500), default="")
     file_size: Mapped[int] = mapped_column(Integer, default=0)
     hash: Mapped[str] = mapped_column(String(64), default="")
+    tag_ids: Mapped[str] = mapped_column(Text, default="[]")  # JSON 数组，存 Tag.id（自定义标签）
     status: Mapped[str] = mapped_column(String(20), default=STATUS_DRAFT)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -110,18 +111,22 @@ class Image(Base):
     uploader = relationship("User", foreign_keys=[uploaded_by])
 
 
+class Tag(Base):
+    """参考图片的自定义标签：可复用、按需增删，图片通过 tag_ids 关联。"""
+    __tablename__ = "tags"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    color: Mapped[str] = mapped_column(String(20), default="#3b82f6")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class Pitfall(Base):
+    """避坑卡片：内容 + 标签 + 时间，用户端按标签分类浏览。"""
     __tablename__ = "pitfalls"
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(200))
-    stage: Mapped[str] = mapped_column(String(50), default="")  # 装修阶段
-    category: Mapped[str] = mapped_column(String(50), default="")  # 分类
-    problem: Mapped[str] = mapped_column(Text, default="")  # 问题描述
-    advice: Mapped[str] = mapped_column(Text, default="")  # 规避建议
-    risk_level: Mapped[str] = mapped_column(String(10), default="medium")  # high | medium | low
-    source_text: Mapped[str] = mapped_column(String(500), default="")  # 参考来源
-    related_image_ids: Mapped[str] = mapped_column(Text, default="[]")  # JSON 数组
-    related_document_ids: Mapped[str] = mapped_column(Text, default="[]")  # JSON 数组
+    title: Mapped[str] = mapped_column(String(200), default="")  # 卡片标题（可选）
+    content: Mapped[str] = mapped_column(Text, default="")  # 正文内容
+    tags: Mapped[str] = mapped_column(Text, default="[]")  # JSON 数组，标签字符串
     status: Mapped[str] = mapped_column(String(20), default=STATUS_DRAFT)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)

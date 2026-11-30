@@ -1,7 +1,7 @@
-"""针对安全加固的回归测试：生产种子、OnlyOffice 回调鉴权、版本令牌、强制改密。"""
+"""针对安全加固的回归测试：生产种子、OnlyOffice 回调鉴权、版本令牌。"""
 from app import seed as seed_module
 from app.db import Base, SessionLocal, engine
-from app.models import DocumentVersion, User
+from app.models import Document, User
 from app.services.docx import make_minimal_docx
 
 
@@ -13,17 +13,16 @@ def _upload_draft(client, admin_headers):
     ).json()["id"]
 
 
-def test_prod_seed_creates_no_default_account(client, monkeypatch):
-    """生产环境空库不得自动创建公开的演示管理员。"""
+def test_prod_seed_creates_admin_only(client, monkeypatch):
+    """生产环境空库：仅创建唯一管理员，不注入演示内容。"""
     monkeypatch.setattr(seed_module, "ENV", "prod")
-    monkeypatch.setattr(seed_module, "INITIAL_SUPER_ADMIN_USERNAME", "")
-    monkeypatch.setattr(seed_module, "INITIAL_SUPER_ADMIN_PASSWORD", "")
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         seed_module.seed_if_empty(db)
-        assert db.query(User).count() == 0
+        assert db.query(User).count() == 1
+        assert db.query(Document).count() == 0  # 无演示文档
     finally:
         db.close()
 
@@ -40,11 +39,11 @@ def test_onlyoffice_callback_requires_token(client, admin_headers):
     assert [v["version_no"] for v in versions] == [1]
 
 
-def test_normal_user_cannot_open_draft_editor(client, admin_headers, user_headers):
-    """普通用户不能通过 OnlyOffice 编辑器配置读取草稿。"""
+def test_guest_cannot_open_draft_editor(client, admin_headers):
+    """游客不能通过 OnlyOffice 编辑器配置读取草稿。"""
     doc_id = _upload_draft(client, admin_headers)
-    r = client.get(f"/api/v1/onlyoffice/documents/{doc_id}/editor-config", headers=user_headers)
-    assert r.status_code == 404
+    r = client.get(f"/api/v1/onlyoffice/documents/{doc_id}/editor-config")
+    assert r.status_code == 401
 
 
 def test_content_token_version_mismatch_403(client):
@@ -52,32 +51,3 @@ def test_content_token_version_mismatch_403(client):
     token = sign_content_token(1, 1)
     r = client.get("/api/v1/documents/1/content", params={"token": token, "version": 2})
     assert r.status_code == 403
-
-
-def test_must_change_pwd_blocks_api_until_changed(client, super_headers):
-    """未改密账号只能改密，不能访问其他受保护接口。"""
-    created = client.post("/api/v1/accounts/single",
-                          json={"username": "forcepw", "display_name": "强改"},
-                          headers=super_headers).json()
-    initial = created["created"][0]["initial_password"]
-    login = client.post("/api/v1/auth/login", json={"username": "forcepw", "password": initial})
-    assert login.json()["must_change_pwd"] is True
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    assert client.get("/api/v1/auth/me", headers=headers).status_code == 403
-    r = client.post("/api/v1/auth/change-password",
-                    json={"old_password": initial, "new_password": "changed123"}, headers=headers)
-    assert r.status_code == 200
-    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401  # 旧令牌已因改密失效
-
-
-def test_old_token_invalid_after_password_change(client, super_headers):
-    """改密后旧令牌立即失效。"""
-    created = client.post("/api/v1/accounts/single",
-                          json={"username": "oldtok", "display_name": "旧令"},
-                          headers=super_headers).json()
-    initial = created["created"][0]["initial_password"]
-    login = client.post("/api/v1/auth/login", json={"username": "oldtok", "password": initial})
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    client.post("/api/v1/auth/change-password",
-                json={"old_password": initial, "new_password": "changed123"}, headers=headers)
-    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401

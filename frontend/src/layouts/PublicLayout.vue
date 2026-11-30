@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import AppIcon from '@/components/AppIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -9,17 +10,17 @@ const userStore = useUserStore()
 const menuOpen = ref(false)
 
 const navs = [
-  { key: 'home', label: '首页' },
-  { key: 'docs', label: '文档' },
-  { key: 'library', label: '图片库' },
-  { key: 'pitfalls', label: '避坑清单' }
+  { key: 'home', label: '首页', to: '/home' },
+  { key: 'docs', label: '文档', to: '/docs' },
+  { key: 'library', label: '图片库', to: '/library' },
+  { key: 'pitfalls', label: '避坑清单', to: '/pitfalls' }
 ]
 
 const active = computed(() => route.name as string)
 
-function go(key: string) {
+function go(to: string) {
   menuOpen.value = false
-  router.push('/' + key)
+  router.push(to)
 }
 </script>
 
@@ -36,18 +37,11 @@ function go(key: string) {
         </div>
         <nav class="pub-nav" :class="{ open: menuOpen }">
           <a v-for="n in navs" :key="n.key" class="nav-link"
-             :class="{ active: active === n.key }" @click="go(n.key)">{{ n.label }}</a>
+             :class="{ active: active === n.key }" @click="go(n.to)">{{ n.label }}</a>
         </nav>
         <div class="pub-actions">
-          <template v-if="userStore.isLoggedIn">
-            <span class="who">你好，{{ userStore.user?.display_name }}</span>
-            <button v-if="userStore.isAdmin" class="btn btn-primary btn-sm" @click="router.push('/admin/dashboard')">进入管理端</button>
-            <button class="btn btn-ghost btn-sm" @click="userStore.logout(); router.push('/home')">退出</button>
-          </template>
-          <template v-else>
-            <button class="btn btn-ghost btn-sm" @click="router.push('/login')">登录</button>
-            <button class="btn btn-primary btn-sm" @click="router.push('/register')">注册</button>
-          </template>
+          <button class="btn btn-ghost btn-sm" @click="router.push('/login')"><AppIcon name="lock" :size="15" /> 管理入口</button>
+          <button v-if="userStore.isLoggedIn" class="btn btn-ghost btn-sm" @click="userStore.logout(); router.push('/home')">退出</button>
           <button class="hamburger pub-ham" @click="menuOpen = !menuOpen">☰</button>
         </div>
       </div>

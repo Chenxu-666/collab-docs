@@ -5,8 +5,6 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: () => import('@/views/Login.vue'), meta: { public: true } },
-    { path: '/register', name: 'register', component: () => import('@/views/Register.vue'), meta: { public: true } },
-    { path: '/change-password', name: 'change-password', component: () => import('@/views/ChangePassword.vue'), meta: { requiresAuth: true } },
     {
       path: '/',
       component: () => import('@/layouts/PublicLayout.vue'),
@@ -27,13 +25,10 @@ const router = createRouter({
         { path: '', redirect: '/admin/dashboard' },
         { path: 'dashboard', name: 'dashboard', component: () => import('@/views/admin/Dashboard.vue') },
         { path: 'docs', name: 'admin-docs', component: () => import('@/views/admin/AdminDocs.vue') },
-        { path: 'docs/:id/edit', name: 'editor', component: () => import('@/views/admin/DocEditor.vue') },
+        { path: 'docs/:id', name: 'admin-doc-preview', component: () => import('@/views/DocPreview.vue') },
         { path: 'library', name: 'admin-library', component: () => import('@/views/admin/AdminLibrary.vue') },
         { path: 'pitfalls', name: 'admin-pitfalls', component: () => import('@/views/admin/AdminPitfalls.vue') },
-        { path: 'recycle', name: 'recycle', component: () => import('@/views/admin/Recycle.vue') },
-        { path: 'logs', name: 'logs', component: () => import('@/views/admin/Logs.vue') },
-        { path: 'stats', name: 'stats', component: () => import('@/views/admin/Stats.vue') },
-        { path: 'accounts', name: 'accounts', component: () => import('@/views/admin/Accounts.vue'), meta: { superOnly: true } }
+        { path: 'recycle', name: 'recycle', component: () => import('@/views/admin/Recycle.vue') }
       ]
     },
     { path: '/:pathMatch(.*)*', redirect: '/home' }
@@ -43,16 +38,10 @@ const router = createRouter({
 router.beforeEach((to) => {
   const token = localStorage.getItem('cd_token')
   const user = readStoredUser()
-  if (to.meta.requiresAuth) {
-    if (!token) return { name: 'login', query: { redirect: to.fullPath } }
-    if (user?.must_change_pwd && to.name !== 'change-password') return { name: 'change-password' }
-  }
   if (to.meta.requiresAdmin) {
     if (!token) return { name: 'login', query: { redirect: to.fullPath } }
     if (user?.role !== 'admin' && user?.role !== 'super_admin') return { name: 'home' }
   }
-  if (to.meta.superOnly && user?.role !== 'super_admin') return { name: 'dashboard' }
-  if (to.name === 'login' && token) return { name: 'home' }
 })
 
 export default router

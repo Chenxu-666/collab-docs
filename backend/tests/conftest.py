@@ -11,6 +11,9 @@ _TMP = Path(tempfile.mkdtemp(prefix="dreamhouse_qa_"))
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
 os.environ["FILE_ROOT"] = str(_TMP / "files")
 os.environ["JWT_SECRET"] = "qa-test-secret"
+os.environ["ENV"] = "dev"
+os.environ["ADMIN_USERNAME"] = "jingjing"
+os.environ["ADMIN_PASSWORD"] = "WENjing202623"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,11 +22,8 @@ from app.db import Base, SessionLocal, engine
 from app.main import app
 from app.seed import seed_if_empty
 
-# 测试种子账号（来自 seed.py）
-SUPER_USERNAME = "001"
-SUPER_PASSWORD = "WENjing970217"
-ADMIN_USERNAME = "002"
-ADMIN_PASSWORD = "WENjing521"
+ADMIN_USERNAME = "jingjing"
+ADMIN_PASSWORD = "WENjing202623"
 
 
 @pytest.fixture(autouse=True)
@@ -52,28 +52,11 @@ def _login(client, username, password):
 
 
 @pytest.fixture
-def super_headers(client):
-    return _login(client, SUPER_USERNAME, SUPER_PASSWORD)
-
-
-@pytest.fixture
 def admin_headers(client):
     return _login(client, ADMIN_USERNAME, ADMIN_PASSWORD)
 
 
 @pytest.fixture
-def user_headers(client, super_headers):
-    """创建一个已审批的普通用户并登录（首次登录后完成强制改密）。"""
-    r = client.post(
-        "/api/v1/accounts/single",
-        json={"username": "qa_user", "display_name": "测试用户"},
-        headers=super_headers,
-    )
-    assert r.status_code == 200, f"创建普通用户失败: {r.text}"
-    initial_pwd = r.json()["created"][0]["initial_password"]
-    headers = _login(client, "qa_user", initial_pwd)
-    r = client.post("/api/v1/auth/change-password",
-                    json={"old_password": initial_pwd, "new_password": "qa_user@123"},
-                    headers=headers)
-    assert r.status_code == 200, f"强制改密失败: {r.text}"
-    return _login(client, "qa_user", "qa_user@123")
+def super_headers(client):
+    """单管理员模式下管理员即具备全部维护权限，保留此别名以兼容既有用例。"""
+    return _login(client, ADMIN_USERNAME, ADMIN_PASSWORD)

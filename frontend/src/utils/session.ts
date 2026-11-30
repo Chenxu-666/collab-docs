@@ -4,8 +4,6 @@ export interface StoredUser {
   display_name: string
   role: string
   status: string
-  must_change_pwd: boolean
-  rejected_reason?: string
 }
 
 export function readStoredUser(): StoredUser | null {

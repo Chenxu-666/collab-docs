@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { publicApi } from '@/api'
+import AppIcon from '@/components/AppIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -66,7 +67,7 @@ watch(folderId, load)
           <div class="meta">{{ timeOf(d.updated_at) }}</div>
         </div>
       </div>
-      <div v-if="!loading && !docs.length" class="empty"><div class="big">📄</div>暂无公开文档</div>
+      <div v-if="!loading && !docs.length" class="empty"><div class="big"><AppIcon name="doc" :size="40" /></div>暂无公开文档</div>
     </div>
   </div>
 </template>
@@ -84,4 +85,10 @@ watch(folderId, load)
 .item-main .s { color: var(--sub); font-size: 13px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-side { text-align: right; flex: none; }
 .meta { color: var(--muted); font-size: 12.5px; }
+@media (max-width: 768px) {
+  .filters { gap: 10px; }
+  .item { padding: 14px; gap: 12px; }
+  .doc-ico { width: 40px; height: 40px; }
+  .item-side { display: none; }
+}
 </style>

@@ -129,3 +129,37 @@ def test_update_metadata(client, admin_headers):
 def test_document_not_found_404(client, admin_headers):
     r = client.get("/api/v1/documents/99999/preview", headers=admin_headers)
     assert r.status_code == 404
+
+
+def test_replace_creates_new_version_and_auto_publish(client, admin_headers):
+    """替换文档：生成新版本；已发布文档替换后自动发布新版本。"""
+    doc_id = _upload(client, admin_headers).json()["id"]
+    client.post(f"/api/v1/documents/{doc_id}/publish", headers=admin_headers)
+    r = client.post(f"/api/v1/documents/{doc_id}/replace",
+                    files={"file": ("新版本.docx", make_minimal_docx("替换后的内容"), "application/octet-stream")},
+                    headers=admin_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["current_version"] == 2
+    assert body["published_version_no"] == 2
+    # 游客预览看到替换后的内容
+    p = client.get(f"/api/v1/documents/{doc_id}/preview").json()
+    assert "替换后的内容" in p["text"]
+
+
+def test_replace_invalid_ext_400(client, admin_headers):
+    doc_id = _upload(client, admin_headers).json()["id"]
+    r = client.post(f"/api/v1/documents/{doc_id}/replace",
+                    files={"file": ("evil.exe", b"MZ", "application/octet-stream")},
+                    headers=admin_headers)
+    assert r.status_code == 400
+
+
+def test_file_guest_only_published(client, admin_headers):
+    """公开文件流：已发布可访问，草稿对游客 404。"""
+    draft_id = _upload(client, admin_headers).json()["id"]
+    assert client.get(f"/api/v1/documents/{draft_id}/file").status_code == 404
+    client.post(f"/api/v1/documents/{draft_id}/publish", headers=admin_headers)
+    r = client.get(f"/api/v1/documents/{draft_id}/file")
+    assert r.status_code == 200
+    assert len(r.content) > 0

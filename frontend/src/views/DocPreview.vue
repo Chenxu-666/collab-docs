@@ -1,30 +1,73 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { publicApi } from '@/api'
+import { renderAsync } from 'docx-preview'
+import api from '@/api'
+import AppIcon from '@/components/AppIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
+const isAdmin = computed(() => route.path.startsWith('/admin'))
+const backPath = computed(() => (isAdmin.value ? '/admin/docs' : '/docs'))
 const doc = ref<any>(null)
 const loading = ref(true)
 const err = ref('')
+const renderErr = ref('')
+
+const pdfUrl = ref('')
+const docxEl = ref<HTMLElement | null>(null)
+let docxBlobUrl = ''
+
+async function renderDocx(blob: Blob) {
+  if (!docxEl.value) return
+  try {
+    await renderAsync(blob, docxEl.value, undefined, {
+      className: 'docx-wrapper',
+      inWrapper: true,
+      breakPages: true,
+      ignoreLastRenderedPageBreak: false,
+      experimental: true
+    })
+  } catch (e) {
+    renderErr.value = '该文档无法渲染，请下载后查看'
+  }
+}
+
+function renderPdf(blob: Blob) {
+  pdfUrl.value = URL.createObjectURL(blob)
+}
 
 onMounted(async () => {
   try {
-    const { data } = await publicApi.get(`/documents/${route.params.id}/preview`)
-    doc.value = data
+    // 使用带登录态的 api：游客看已发布版本，管理员看当前版本
+    const meta = (await api.get(`/documents/${route.params.id}/preview`)).data
+    doc.value = meta
+    const res = await api.get(`/documents/${route.params.id}/file`, { responseType: 'blob', timeout: 0 })
+    if (meta.ext === 'pdf') {
+      renderPdf(res.data)
+    } else {
+      docxBlobUrl = URL.createObjectURL(res.data)
+      await renderDocx(res.data)
+    }
   } catch (e: any) {
     err.value = e.message || '加载失败'
-  } finally { loading.value = false }
+  } finally {
+    loading.value = false
+  }
+})
+
+onBeforeUnmount(() => {
+  if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value)
+  if (docxBlobUrl) URL.revokeObjectURL(docxBlobUrl)
 })
 </script>
 
 <template>
   <div class="page-anim">
-    <button class="back" @click="router.push('/docs')">← 返回文档列表</button>
+    <button class="back" @click="router.push(backPath)">← 返回文档列表</button>
 
-    <div v-if="loading" class="empty"><div class="big">⏳</div>加载中…</div>
-    <div v-else-if="err" class="empty"><div class="big">📄</div>{{ err }}</div>
+    <div v-if="loading" class="empty">加载中…</div>
+    <div v-else-if="err" class="empty"><div class="big"><AppIcon name="doc" :size="40" /></div>{{ err }}</div>
 
     <div v-else class="card preview-card">
       <div class="head">
@@ -34,11 +77,17 @@ onMounted(async () => {
           <div class="sub">{{ doc.summary || '装修资料文档' }} · 版本 v{{ doc.version }} · {{ new Date(doc.updated_at).toLocaleDateString('zh-CN') }}</div>
         </div>
       </div>
+
       <div class="body">
-        <div v-if="doc.text" class="text">{{ doc.text }}</div>
-        <div v-else class="empty"><div class="big">📄</div>该文档暂无文字内容（可能是扫描件或图片型 PDF）</div>
+        <!-- PDF 内嵌预览 -->
+        <iframe v-if="doc.ext === 'pdf'" class="pdf-frame" :src="pdfUrl" title="PDF 预览"></iframe>
+
+        <!-- Word 真实排版渲染 -->
+        <div v-else-if="renderErr" class="empty"><div class="big"><AppIcon name="doc" :size="40" /></div>{{ renderErr }}</div>
+        <div v-else class="docx-stage"><div ref="docxEl" class="docx-host"></div></div>
       </div>
-      <div class="note">🔒 只读预览 · 原始文件仅管理员可下载</div>
+
+      <div class="note">只读预览{{ isAdmin ? '' : ' · 原始文件仅管理员可下载' }}</div>
     </div>
   </div>
 </template>
@@ -51,7 +100,18 @@ onMounted(async () => {
 .doc-ico { width: 50px; height: 50px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
 .head h2 { font-size: 20px; }
 .sub { color: var(--sub); font-size: 13px; margin-top: 6px; }
-.body { padding: 26px; }
-.text { white-space: pre-wrap; line-height: 2; color: var(--text-2); font-size: 15px; }
+.body { padding: 0; background: var(--bg-soft); min-height: 420px; }
+.pdf-frame { width: 100%; height: 78vh; border: none; display: block; background: #525659; }
+.docx-stage { padding: 24px; overflow: auto; }
+.docx-host { max-width: 820px; margin: 0 auto; background: #fff; box-shadow: var(--shadow-md); }
 .note { padding: 14px 26px; background: var(--bg-soft); color: var(--sub); font-size: 12.5px; border-top: 1px solid var(--border); }
+@media (max-width: 768px) {
+  .back { margin-bottom: 12px; }
+  .head { padding: 16px; gap: 12px; }
+  .doc-ico { width: 42px; height: 42px; font-size: 10px; }
+  .head h2 { font-size: 17px; }
+  .sub { font-size: 12px; }
+  .docx-stage { padding: 8px; }
+  .note { padding: 12px 16px; }
+}
 </style>
