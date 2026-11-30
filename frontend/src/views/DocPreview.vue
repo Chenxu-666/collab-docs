@@ -68,16 +68,7 @@ onBeforeUnmount(() => {
   <div class="preview-full">
     <header class="pv-bar">
       <button class="pv-back" @click="router.push(backPath)">← 返回文档列表</button>
-      <template v-if="!loading && !err && doc">
-        <div class="pv-info">
-          <div class="pv-ico">{{ doc.ext.toUpperCase() }}</div>
-          <div class="pv-titles">
-            <div class="pv-title">{{ doc.title }}</div>
-            <div class="pv-sub">{{ doc.summary || '装修资料文档' }} · 版本 v{{ doc.version }} · {{ new Date(doc.updated_at).toLocaleDateString('zh-CN') }}</div>
-          </div>
-        </div>
-        <span class="badge badge-gray pv-badge">只读预览</span>
-      </template>
+      <span v-if="!loading && !err && doc" class="badge badge-gray pv-badge">只读预览</span>
     </header>
 
     <div class="pv-body">
@@ -114,17 +105,7 @@ onBeforeUnmount(() => {
   transition: all var(--dur) var(--ease);
 }
 .pv-back:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
-.pv-info { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
-.pv-ico {
-  width: 38px; height: 38px; border-radius: 10px; flex: none;
-  background: var(--primary-soft); color: var(--primary);
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 700; font-size: 11px;
-}
-.pv-titles { min-width: 0; }
-.pv-title { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pv-sub { font-size: 12px; color: var(--sub); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pv-badge { flex: none; }
+.pv-badge { flex: none; margin-left: auto; }
 .pv-body { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #525659; }
 .pdf-frame { flex: 1; width: 100%; min-height: 0; border: none; display: block; background: #525659; }
 .docx-stage { flex: 1; min-height: 0; overflow: auto; padding: 28px; background: #eef1f5; }
@@ -134,9 +115,6 @@ onBeforeUnmount(() => {
 @media (max-width: 768px) {
   .pv-bar { height: 54px; padding: 0 12px; gap: 10px; }
   .pv-back { height: 34px; padding: 0 12px; font-size: 13px; }
-  .pv-ico { width: 32px; height: 32px; font-size: 10px; border-radius: 9px; }
-  .pv-title { font-size: 14px; }
-  .pv-sub { display: none; }
   .docx-stage { padding: 12px; }
 }
 </style>

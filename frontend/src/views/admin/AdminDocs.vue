@@ -379,7 +379,7 @@ async function saveEdit() {
   line-height: 1.45;
   padding: 6px 10px;
   border-radius: 7px;
-  max-width: 220px;
+  max-width: 300px;
   white-space: normal;
   text-align: center;
   pointer-events: none;
