@@ -255,14 +255,14 @@ async function saveEdit() {
               <td class="hide-m" style="color:var(--sub)">{{ timeOf(d.updated_at) }}</td>
               <td>
                 <div class="ops">
-                  <button class="btn btn-soft btn-sm" @click="router.push(`/admin/docs/${d.id}`)">查看</button>
-                  <button class="btn btn-soft btn-sm" @click="openReplace(d)">替换</button>
-                  <button class="btn btn-ghost btn-sm" @click="openEdit(d)">信息</button>
-                  <button class="btn btn-ghost btn-sm" @click="openVersions(d)">版本</button>
-                  <button class="btn btn-ghost btn-sm" @click="download(d)">下载</button>
-                  <button v-if="d.status !== 'published'" class="btn btn-soft btn-sm" @click="act(d, 'publish')">发布</button>
-                  <button v-else class="btn btn-ghost btn-sm" @click="act(d, 'withdraw')">撤回</button>
-                  <button class="btn btn-danger btn-sm" @click="act(d, 'trash')">删除</button>
+                  <button class="btn btn-soft btn-sm" data-tip="在线阅读文档内容（PDF 在线预览）" @click="router.push(`/admin/docs/${d.id}`)">查看</button>
+                  <button class="btn btn-soft btn-sm" data-tip="上传新文件替换正文，生成新版本；已发布则自动发布" @click="openReplace(d)">替换</button>
+                  <button class="btn btn-ghost btn-sm" data-tip="编辑标题、摘要、分类、标签" @click="openEdit(d)">信息</button>
+                  <button class="btn btn-ghost btn-sm" data-tip="查看历史版本，可回滚到旧版本" @click="openVersions(d)">版本</button>
+                  <button class="btn btn-ghost btn-sm" data-tip="下载原始文件到本地" @click="download(d)">下载</button>
+                  <button v-if="d.status !== 'published'" class="btn btn-soft btn-sm" data-tip="公开给用户端查看" @click="act(d, 'publish')">发布</button>
+                  <button v-else class="btn btn-ghost btn-sm" data-tip="从用户端下架，转回草稿" @click="act(d, 'withdraw')">撤回</button>
+                  <button class="btn btn-danger btn-sm" data-tip="移入回收站，用户端不可见" @click="act(d, 'trash')">删除</button>
                 </div>
               </td>
             </tr>
@@ -383,4 +383,33 @@ async function saveEdit() {
 .sug-label { font-size: 12px; color: var(--muted); }
 .sug-chip { padding: 3px 11px; border-radius: 999px; background: #f8fafd; border: 1px dashed var(--border-strong); color: var(--sub); font-size: 12px; cursor: pointer; transition: all var(--dur) var(--ease); font-family: inherit; }
 .sug-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+
+/* 操作按钮悬停/键盘聚焦提示 */
+.ops .btn { position: relative; }
+.ops .btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%) translateY(3px);
+  background: rgba(30, 41, 59, 0.94);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 6px 10px;
+  border-radius: 7px;
+  max-width: 220px;
+  white-space: normal;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 60;
+  box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.25);
+}
+.ops .btn:hover::after,
+.ops .btn:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
 </style>
