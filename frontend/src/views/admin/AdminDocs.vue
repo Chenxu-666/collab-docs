@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import { useUiStore } from '@/stores/ui'
@@ -30,32 +30,67 @@ const editTitle = ref('')
 const editSummary = ref('')
 const editFolder = ref<number | null>(null)
 
-// 文档标签（复用图片那套 /tags 接口，可新建并复用）
+// 文档标签：自由输入 + 复用（输入名称，同名自动复用已有标签，否则新建）
 const tags = ref<any[]>([])
 const upTagIds = ref<number[]>([])
-const newTagName = ref('')
+const upTagInput = ref('')
 const editTagIds = ref<number[]>([])
+const editTagInput = ref('')
 
 async function loadTags() {
   try { tags.value = (await api.get('/tags')).data } catch { /* ignore */ }
 }
 function tagName(id: number) { return tags.value.find((t: any) => t.id === id)?.name || '' }
-function toggleTag(id: number, target: number[]) {
+
+async function addTagByName(name: string, target: number[]) {
+  const n = name.trim()
+  if (!n) return
+  if (n.length > 50) { ui.toast('标签不超过 50 字', 'error'); return }
+  let existing = tags.value.find((t: any) => t.name.trim() === n)
+  if (existing) {
+    if (!target.includes(existing.id)) target.push(existing.id)
+    return
+  }
+  try {
+    const { data } = await api.post('/tags', { name: n })
+    tags.value.push(data)
+    target.push(data.id)
+  } catch (e: any) {
+    // 并发重名等场景：刷新标签后尝试复用
+    await loadTags()
+    existing = tags.value.find((t: any) => t.name.trim() === n)
+    if (existing && !target.includes(existing.id)) target.push(existing.id)
+    else ui.toast(e.message, 'error')
+  }
+}
+
+function selectTag(id: number, target: number[]) {
+  if (!target.includes(id)) target.push(id)
+}
+function removeTag(id: number, target: number[]) {
   const i = target.indexOf(id)
   if (i >= 0) target.splice(i, 1)
-  else target.push(id)
 }
-async function createTagThenSelect() {
-  const name = newTagName.value.trim()
-  if (!name) { ui.toast('请输入标签名称', 'error'); return }
-  try {
-    const { data } = await api.post('/tags', { name })
-    tags.value.push(data)
-    upTagIds.value.push(data.id)
-    newTagName.value = ''
-    ui.toast(`已新建标签「${name}」`)
-  } catch (e: any) { ui.toast(e.message, 'error') }
+
+function commitUpTag() {
+  const raw = upTagInput.value
+  upTagInput.value = ''
+  raw.split(/[,，、\s]+/).filter(Boolean).forEach(n => addTagByName(n, upTagIds.value))
 }
+function commitEditTag() {
+  const raw = editTagInput.value
+  editTagInput.value = ''
+  raw.split(/[,，、\s]+/).filter(Boolean).forEach(n => addTagByName(n, editTagIds.value))
+}
+function onUpTagKeydown(e: KeyboardEvent) {
+  if (['Enter', ',', '，', '、'].includes(e.key)) { e.preventDefault(); commitUpTag() }
+}
+function onEditTagKeydown(e: KeyboardEvent) {
+  if (['Enter', ',', '，', '、'].includes(e.key)) { e.preventDefault(); commitEditTag() }
+}
+
+const availableUpTags = computed(() => tags.value.filter((t: any) => !upTagIds.value.includes(t.id)))
+const availableEditTags = computed(() => tags.value.filter((t: any) => !editTagIds.value.includes(t.id)))
 
 async function load() {
   loading.value = true
@@ -97,6 +132,7 @@ async function doUpload() {
     showUpload.value = false
     upFile.value = null
     upTagIds.value = []
+    upTagInput.value = ''
     await load()
   } catch (e: any) { ui.toast(e.message, 'error') } finally { uploading.value = false }
 }
@@ -159,6 +195,7 @@ function openEdit(d: any) {
   editSummary.value = d.summary || ''
   editFolder.value = d.folder_id
   editTagIds.value = [...(d.tag_ids || [])]
+  editTagInput.value = ''
   showEdit.value = true
 }
 async function saveEdit() {
@@ -256,18 +293,17 @@ async function saveEdit() {
         </select>
       </div>
       <div class="field">
-        <label>标签（可多选，可复用）</label>
-        <div class="tag-select">
-          <button v-for="t in tags" :key="t.id" type="button" class="tag-chip"
-                  :class="{ on: upTagIds.includes(t.id) }" @click="toggleTag(t.id, upTagIds)">{{ t.name }}</button>
-          <span v-if="!tags.length" style="color:var(--muted);font-size:13px">暂无标签，可在下方新建</span>
+        <label>标签（自由输入，回车/逗号添加，自动复用已有）</label>
+        <div class="tag-input-wrap">
+          <span v-for="id in upTagIds" :key="id" class="tag-chip selected">
+            {{ tagName(id) }}<button class="x" @click="removeTag(id, upTagIds)">✕</button>
+          </span>
+          <input v-model="upTagInput" class="tag-input" placeholder="输入标签，回车或逗号添加"
+                 @keydown="onUpTagKeydown" @blur="commitUpTag" />
         </div>
-      </div>
-      <div class="field">
-        <label>新建标签</label>
-        <div style="display:flex;gap:8px">
-          <input v-model="newTagName" class="input" placeholder="如：现代简约" @keyup.enter="createTagThenSelect" />
-          <button type="button" class="btn btn-ghost" @click="createTagThenSelect">新建并选中</button>
+        <div v-if="availableUpTags.length" class="tag-suggest">
+          <span class="sug-label">已有标签：</span>
+          <button v-for="t in availableUpTags" :key="t.id" class="sug-chip" @click="selectTag(t.id, upTagIds)">＋ {{ t.name }}</button>
         </div>
       </div>
         </div>
@@ -311,10 +347,16 @@ async function saveEdit() {
         </select>
       </div>
       <div class="field"><label>标签</label>
-        <div class="tag-select">
-          <button v-for="t in tags" :key="t.id" type="button" class="tag-chip"
-                  :class="{ on: editTagIds.includes(t.id) }" @click="toggleTag(t.id, editTagIds)">{{ t.name }}</button>
-          <span v-if="!tags.length" style="color:var(--muted);font-size:13px">暂无标签，可在上传时新建</span>
+        <div class="tag-input-wrap">
+          <span v-for="id in editTagIds" :key="id" class="tag-chip selected">
+            {{ tagName(id) }}<button class="x" @click="removeTag(id, editTagIds)">✕</button>
+          </span>
+          <input v-model="editTagInput" class="tag-input" placeholder="输入标签，回车或逗号添加"
+                 @keydown="onEditTagKeydown" @blur="commitEditTag" />
+        </div>
+        <div v-if="availableEditTags.length" class="tag-suggest">
+          <span class="sug-label">已有标签：</span>
+          <button v-for="t in availableEditTags" :key="t.id" class="sug-chip" @click="selectTag(t.id, editTagIds)">＋ {{ t.name }}</button>
         </div>
       </div>
         </div>
@@ -331,7 +373,14 @@ async function saveEdit() {
 .file-ico { width: 38px; height: 38px; border-radius: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--primary-soft); color: var(--primary); font-size: 10px; font-weight: 700; }
 .doc-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
 .tag-chip { padding: 5px 13px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--sub); font-size: 13px; cursor: pointer; font-family: inherit; transition: all var(--dur) var(--ease); }
-.tag-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
 .tag-chip.sm { padding: 2px 9px; font-size: 12px; cursor: default; color: var(--sub); }
-.tag-select { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0; }
+.tag-chip.selected { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: 12px; background: var(--primary-soft); color: var(--primary); border-color: transparent; cursor: default; }
+.tag-chip.selected .x { border: none; background: none; color: var(--primary); cursor: pointer; font-size: 11px; padding: 0 1px; line-height: 1; }
+.tag-input-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: #fff; transition: all var(--dur) var(--ease); min-height: 44px; }
+.tag-input-wrap:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft); }
+.tag-input { flex: 1; min-width: 140px; border: none; outline: none; font-size: 13.5px; font-family: inherit; background: transparent; color: var(--text); padding: 4px 2px; }
+.tag-suggest { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sug-label { font-size: 12px; color: var(--muted); }
+.sug-chip { padding: 3px 11px; border-radius: 999px; background: #f8fafd; border: 1px dashed var(--border-strong); color: var(--sub); font-size: 12px; cursor: pointer; transition: all var(--dur) var(--ease); font-family: inherit; }
+.sug-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 </style>
