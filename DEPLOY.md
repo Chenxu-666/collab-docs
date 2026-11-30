@@ -22,7 +22,7 @@
 - **web**：Nginx 托管前端构建产物 `dist`，并把 `/api/*` 反向代理到 `app:8000`（同源访问，前端无需跨域配置）。
 - **app**：FastAPI 后端，健康检查 `GET /api/health`，业务路由 `/api/v1/*`。
 - **mysql**：数据库，数据持久化在 `mysql_data` 卷。
-- **文档在线查看**：已内置 docx-preview（Word 真实排版渲染）+ 浏览器内嵌 PDF，无需额外服务；仅协同编辑时才需要 OnlyOffice（可选）。
+- **文档在线查看**：文档统一采用 PDF 上传，浏览器原生内嵌预览（文字/图片渲染最稳定），无需额外服务；仅协同编辑时才需要 OnlyOffice（可选）。
 
 ## 二、前置要求
 
@@ -185,7 +185,7 @@ curl http://127.0.0.1:80/api/health
 # 备份数据库（导出 SQL）
 docker compose exec mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" collab_docs' > backup_$(date +%F).sql
 
-# 备份上传文件（docx/pdf/图片，存于 file_data 卷）
+# 备份上传文件（pdf/图片，存于 file_data 卷）
 docker run --rm -v collab-docs_file_data:/data -v $(pwd)/backup:/backup alpine tar czf /backup/files_$(date +%F).tar.gz -C /data .
 ```
 

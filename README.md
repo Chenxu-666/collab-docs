@@ -6,7 +6,7 @@
 
 - 🔑 单管理员：唯一账号维护（默认 `jingjing / WENjing202623`），用户端无需登录注册
 - 👁 用户端只读：首页 / 文档 / 图片库 / 避坑清单，仅展示已发布内容
-- 📄 文档管理：上传（docx/pdf）、**替换**（生成新版本）、删除、发布/撤回、**在线查看（docx-preview 真实排版渲染 + PDF 内嵌预览）**、版本回滚、下载
+- 📄 文档管理：上传（PDF）、**标签**（可复用）、改名、**替换**（生成新版本）、删除、发布/撤回、**在线查看（浏览器内嵌 PDF 预览）**、版本回滚、下载
 - 🖼️ 图片库：相册分类 + **自定义标签**（标签可复用、上传时点击选择）、灯箱大图、批量上传（png/jpg/jpeg，单张 ≤20MB）
 - ⚠️ 避坑项：阶段/分类/风险等级、置顶、关联图片与文档、逐条维护
 - 🗑 回收站：软删除 + 恢复 + 彻底删除
@@ -57,10 +57,9 @@ npm run dev
 - 用户端：`http://localhost:5173/`（公开只读，展示已发布内容）
 - 管理端：`http://localhost:5173/admin`（管理员登录后进入，可上传/替换/删除/发布/撤回）
 
-## 在线查看 Word / PDF
+## 在线查看文档（PDF）
 
-- Word（docx）：前端用 `docx-preview` 渲染真实排版（含字体、段落、表格）。
-- PDF：浏览器内嵌 `<iframe>` 预览。
+- 文档统一以 PDF 上传，浏览器内嵌 `<iframe>` 原生预览，文字/图片渲染稳定。
 - 无需部署 OnlyOffice；后端仍保留 OnlyOffice 协同编辑接口（可选，默认关闭）。
 
 ## Docker 全量部署
@@ -79,6 +78,6 @@ docker compose up -d --build
 
 ## 技术栈
 
-前端 Vite + Vue3 + TS + Pinia + Vue Router + docx-preview ｜ 后端 FastAPI + SQLAlchemy 2.0 + PyJWT ｜ 存储本地盘
+前端 Vite + Vue3 + TS + Pinia + Vue Router ｜ 后端 FastAPI + SQLAlchemy 2.0 + PyJWT ｜ 存储本地盘
 
 > 本系统为产品设计落地实现，具体使用请结合公司合规与安全要求。
