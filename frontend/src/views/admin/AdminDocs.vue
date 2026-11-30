@@ -9,14 +9,12 @@ const router = useRouter()
 const ui = useUiStore()
 
 const docs = ref<any[]>([])
-const folders = ref<any[]>([])
 const q = ref('')
 const statusFilter = ref('')
 const loading = ref(true)
 
 const showUpload = ref(false)
 const upFile = ref<File | null>(null)
-const upFolder = ref('')
 const uploading = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -28,7 +26,6 @@ const showEdit = ref(false)
 const editDoc = ref<any>(null)
 const editTitle = ref('')
 const editSummary = ref('')
-const editFolder = ref<number | null>(null)
 
 // 文档标签：自由输入 + 复用（输入名称，同名自动复用已有标签，否则新建）
 const tags = ref<any[]>([])
@@ -102,7 +99,6 @@ async function load() {
 
 onMounted(async () => {
   await load()
-  try { folders.value = (await api.get('/documents/folders')).data } catch { /* ignore */ }
   loadTags()
 })
 
@@ -125,7 +121,6 @@ async function doUpload() {
   try {
     const fd = new FormData()
     fd.append('file', upFile.value)
-    if (upFolder.value) fd.append('folder_id', upFolder.value)
     if (upTagIds.value.length) fd.append('tag_ids', upTagIds.value.join(','))
     await api.post('/documents', fd, { timeout: 0 })
     ui.toast('上传成功（草稿状态，发布后公开）')
@@ -193,14 +188,13 @@ function openEdit(d: any) {
   editDoc.value = d
   editTitle.value = d.title
   editSummary.value = d.summary || ''
-  editFolder.value = d.folder_id
   editTagIds.value = [...(d.tag_ids || [])]
   editTagInput.value = ''
   showEdit.value = true
 }
 async function saveEdit() {
   try {
-    await api.patch(`/documents/${editDoc.value.id}`, { title: editTitle.value, summary: editSummary.value, folder_id: editFolder.value, tag_ids: editTagIds.value })
+    await api.patch(`/documents/${editDoc.value.id}`, { title: editTitle.value, summary: editSummary.value, tag_ids: editTagIds.value })
     ui.toast('已保存')
     showEdit.value = false
     await load()
@@ -286,14 +280,7 @@ async function saveEdit() {
           </div>
           <input ref="fileInput" type="file" accept=".pdf" style="display:none" @change="onPickFile" />
           <div class="field" style="margin-top:16px">
-            <label>文档分类</label>
-        <select v-model="upFolder" class="select">
-          <option value="">未分类</option>
-          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>标签（自由输入，回车/逗号添加，自动复用已有）</label>
+            <label>标签（自由输入，回车/逗号添加，自动复用已有）</label>
         <div class="tag-input-wrap">
           <span v-for="id in upTagIds" :key="id" class="tag-chip selected">
             {{ tagName(id) }}<button class="x" @click="removeTag(id, upTagIds)">✕</button>
@@ -340,12 +327,6 @@ async function saveEdit() {
         <div class="modal-body">
           <div class="field"><label>标题</label><input v-model="editTitle" class="input" /></div>
           <div class="field"><label>摘要</label><textarea v-model="editSummary" class="textarea" style="min-height:70px"></textarea></div>
-          <div class="field"><label>分类</label>
-        <select v-model="editFolder" class="select">
-          <option :value="null">未分类</option>
-          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-        </select>
-      </div>
       <div class="field"><label>标签</label>
         <div class="tag-input-wrap">
           <span v-for="id in editTagIds" :key="id" class="tag-chip selected">
