@@ -63,7 +63,7 @@ npm run dev
 
 ## 启用 OnlyOffice 协同编辑
 
-1. `docker compose up -d onlyoffice`
+1. `docker compose --profile onlyoffice up -d onlyoffice`（轻量服务器不启用 OnlyOffice 时跳过此步）
 2. 在后端 `.env` 配置 `ONLYOFFICE_URL=http://localhost:8888`、`APP_BASE_URL=http://localhost:8000`，并设置长度不少于 32 字符的 `ONLYOFFICE_SECRET`（回调需 JWT 校验）
 3. 未配置时，编辑页自动降级为提示 + 下载。
 
