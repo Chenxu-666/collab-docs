@@ -8,14 +8,16 @@ const route = useRoute()
 const router = useRouter()
 const docs = ref<any[]>([])
 const folders = ref<any[]>([])
+const tags = ref<any[]>([])
 const q = ref((route.query.q as string) || '')
 const folderId = ref<number | null>(null)
+const activeTag = ref<number | null>(null)
 const loading = ref(true)
 
 async function load() {
   loading.value = true
   try {
-    const { data } = await publicApi.get('/documents', { params: { q: q.value, folder_id: folderId.value || undefined } })
+    const { data } = await publicApi.get('/documents', { params: { q: q.value, folder_id: folderId.value || undefined, tag_id: activeTag.value || undefined } })
     docs.value = data
   } catch { /* ignore */ } finally { loading.value = false }
 }
@@ -23,10 +25,16 @@ async function load() {
 onMounted(async () => {
   await load()
   try {
-    const { data } = await publicApi.get('/documents/folders')
-    folders.value = data
+    const [f, t] = await Promise.all([
+      publicApi.get('/documents/folders'),
+      publicApi.get('/documents/tags')
+    ])
+    folders.value = f.data
+    tags.value = t.data
   } catch { /* ignore */ }
 })
+
+function tagName(id: number) { return tags.value.find((t: any) => t.id === id)?.name || '' }
 
 function fmtSize(n: number) {
   if (n < 1024) return n + ' B'
@@ -35,7 +43,7 @@ function fmtSize(n: number) {
 }
 function timeOf(t: string) { return new Date(t).toLocaleDateString('zh-CN') }
 
-watch(folderId, load)
+watch([folderId, activeTag], load)
 </script>
 
 <template>
@@ -53,6 +61,10 @@ watch(folderId, load)
         <button class="tab" :class="{ active: folderId === null }" @click="folderId = null">全部</button>
         <button v-for="f in folders" :key="f.id" class="tab" :class="{ active: folderId === f.id }" @click="folderId = f.id">{{ f.name }}</button>
       </div>
+      <div v-if="tags.length" class="tabs" style="margin-top:8px">
+        <button class="tab" :class="{ active: activeTag === null }" @click="activeTag = null">全部标签</button>
+        <button v-for="t in tags" :key="t.id" class="tab" :class="{ active: activeTag === t.id }" @click="activeTag = t.id">{{ t.name }}</button>
+      </div>
     </div>
 
     <div class="list">
@@ -60,6 +72,9 @@ watch(folderId, load)
         <div class="doc-ico">{{ d.ext.toUpperCase() }}</div>
         <div class="item-main">
           <div class="t">{{ d.title }}</div>
+          <div v-if="d.tag_ids?.length" class="doc-tags">
+            <span v-for="id in d.tag_ids" :key="id" class="tag-chip sm">{{ tagName(id) }}</span>
+          </div>
           <div class="s">{{ d.summary || '装修资料文档' }}</div>
         </div>
         <div class="item-side">
@@ -85,6 +100,9 @@ watch(folderId, load)
 .item-main .s { color: var(--sub); font-size: 13px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-side { text-align: right; flex: none; }
 .meta { color: var(--muted); font-size: 12.5px; }
+.doc-tags { display: flex; gap: 5px; flex-wrap: wrap; margin: 3px 0 4px; }
+.tag-chip { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--sub); font-size: 12px; }
+.tag-chip.sm { cursor: default; }
 @media (max-width: 768px) {
   .filters { gap: 10px; }
   .item { padding: 14px; gap: 12px; }

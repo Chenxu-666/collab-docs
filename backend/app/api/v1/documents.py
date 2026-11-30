@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from urllib.parse import quote
 
@@ -11,24 +12,50 @@ from ...core.security import sign_content_token, verify_content_token
 from ...db import get_db
 from ...models import (
     STATUS_ARCHIVED, STATUS_DRAFT, STATUS_PUBLISHED, STATUS_TRASHED,
-    Document, DocumentVersion, User,
+    Document, DocumentVersion, Tag, User,
 )
 from ...services.audit import record_audit
-from ...services.docx import extract_pdf_text, extract_text, make_minimal_docx
+from ...services.docx import extract_pdf_text
 from ...storage.backend import storage
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
-# doc/wps 需要真实转换服务（LibreOffice/OnlyOffice），当前未接入，暂不支持上传，
-# 避免生成误导性的“转换说明”占位文档。
-ALLOWED_EXT = {"docx", "pdf"}
+# 仅支持 PDF 上传：PDF 由浏览器原生在线查看，文字/图片渲染最稳定。
+ALLOWED_EXT = {"pdf"}
+
+
+def _parse_tag_ids(raw: str | None) -> list[int]:
+    """解析标签 ID：兼容 JSON 数组（存储）与逗号分隔字符串（表单）。"""
+    if not raw:
+        return []
+    s = raw.strip()
+    if s.startswith("["):
+        try:
+            v = json.loads(s)
+            if isinstance(v, list):
+                return [int(x) for x in v if isinstance(x, int) or str(x).isdigit()]
+        except Exception:
+            return []
+        return []
+    return [int(p) for p in s.split(",") if p.strip().isdigit()]
+
+
+def _valid_tag_ids(db: Session, tag_ids) -> list[int]:
+    """校验标签 ID，仅保留数据库中真实存在的 Tag。"""
+    if isinstance(tag_ids, str):
+        wanted = _parse_tag_ids(tag_ids)
+    else:
+        wanted = [int(x) for x in (tag_ids or []) if isinstance(x, int) or str(x).isdigit()]
+    if not wanted:
+        return []
+    return [t.id for t in db.execute(select(Tag).where(Tag.id.in_(wanted))).scalars().all()]
 
 
 def _doc_out(d: Document) -> dict:
     return {
         "id": d.id, "title": d.title, "ext": d.ext, "current_version": d.current_version,
         "published_version_no": d.published_version_no, "status": d.status, "size": d.size,
-        "summary": d.summary, "folder_id": d.folder_id,
+        "summary": d.summary, "folder_id": d.folder_id, "tag_ids": _parse_tag_ids(d.tag_ids),
         "created_at": d.created_at.isoformat(), "updated_at": d.updated_at.isoformat(),
         "owner_name": d.owner.display_name if d.owner else "",
     }
@@ -51,6 +78,7 @@ def _allocate_version(db: Session, doc: Document) -> int:
 @router.get("")
 def list_documents(
     q: str = "", ext: str = "", folder_id: int | None = None, status: str = "",
+    tag_id: int | None = None,
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -68,10 +96,34 @@ def list_documents(
         stmt = stmt.where(Document.status == status)
     stmt = stmt.order_by(Document.updated_at.desc())
     rows = db.execute(stmt).scalars().all()
+    if tag_id:
+        rows = [r for r in rows if tag_id in _parse_tag_ids(r.tag_ids)]
     if q:
         ql = q.lower()
         rows = [r for r in rows if ql in r.title.lower() or ql in (r.summary or "").lower()]
     return [_doc_out(r) for r in rows]
+
+
+@router.get("/tags")
+def list_document_tags(user: User | None = Depends(get_current_user_optional), db: Session = Depends(get_db)):
+    """聚合可见文档使用的标签，供用户端分类导航（标签与图片共用 Tag 池）。"""
+    admin = user is not None and user.role in ("admin", "super_admin")
+    stmt = select(Document)
+    if admin:
+        stmt = stmt.where(Document.status != STATUS_TRASHED)
+    else:
+        stmt = stmt.where(Document.status == STATUS_PUBLISHED)
+    rows = db.execute(stmt).scalars().all()
+    counter: dict[int, int] = {}
+    for r in rows:
+        for tid in _parse_tag_ids(r.tag_ids):
+            counter[tid] = counter.get(tid, 0) + 1
+    if not counter:
+        return []
+    tag_rows = db.execute(select(Tag).where(Tag.id.in_(list(counter.keys())))).scalars().all()
+    by_id = {t.id: t for t in tag_rows}
+    return [{"id": tid, "name": by_id[tid].name, "color": by_id[tid].color, "count": counter[tid]}
+            for tid in sorted(counter, key=lambda x: -counter[x]) if tid in by_id]
 
 
 @router.get("/trash")
@@ -107,6 +159,7 @@ def create_folder(body: dict, admin: User = Depends(require_admin),
 def upload_document(
     file: UploadFile = File(...),
     folder_id: int | None = Form(default=None),
+    tag_ids: str = Form(default=""),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
     request: Request = None,
@@ -115,24 +168,15 @@ def upload_document(
     if "." in filename:
         name, ext = filename.rsplit(".", 1)
     else:
-        name, ext = filename, "docx"
+        name, ext = filename, "pdf"
     ext = ext.lower()
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 docx / pdf 格式（doc/wps 请先另存为 docx）")
+        raise HTTPException(400, "仅支持 PDF 格式（Word/WPS 请先另存为 PDF）")
     raw = file.file.read()
     if len(raw) > 100 * 1024 * 1024:
         raise HTTPException(400, "文件超过 100MB 上限")
-    if ext == "docx":
-        try:
-            import zipfile
-            from io import BytesIO
-            with zipfile.ZipFile(BytesIO(raw)) as z:
-                z.read("word/document.xml")
-        except Exception:
-            raise HTTPException(400, "不是有效的 docx 文件")
-    else:  # pdf
-        if not raw[:5].startswith(b"%PDF-"):
-            raise HTTPException(400, "不是有效的 PDF 文件")
+    if not raw[:5].startswith(b"%PDF-"):
+        raise HTTPException(400, "不是有效的 PDF 文件")
 
     if folder_id is not None:
         from ...models import Folder
@@ -142,24 +186,18 @@ def upload_document(
     doc = Document(
         title=name, ext=ext, folder_id=folder_id, current_version=1,
         status=STATUS_DRAFT, size=len(raw), owner_id=admin.id, summary="",
+        tag_ids=json.dumps(_valid_tag_ids(db, tag_ids)),
     )
     db.add(doc)
     db.flush()
 
     storage.save(f"documents/{doc.id}/original.{ext}", raw)
-
-    # v1 工作副本：docx 与 pdf 均直接使用原内容，保证预览/下载一致。
-    v1_bytes = raw
-    work_ext = "pdf" if ext == "pdf" else "docx"
-    storage.save(f"documents/{doc.id}/versions/v1.{work_ext}", v1_bytes)
+    storage.save(f"documents/{doc.id}/versions/v1.{ext}", raw)
     db.add(DocumentVersion(document_id=doc.id, version_no=1,
-                          file_path=f"documents/{doc.id}/versions/v1.{work_ext}",
-                          file_size=len(v1_bytes), operator_id=admin.id))
+                          file_path=f"documents/{doc.id}/versions/v1.{ext}",
+                          file_size=len(raw), operator_id=admin.id))
 
-    if ext == "docx":
-        doc.summary = extract_text(raw)[:200]
-    else:
-        doc.summary = extract_pdf_text(raw)[:200]
+    doc.summary = extract_pdf_text(raw)[:200]
 
     record_audit(db, admin, "upload", "document", doc.id, f"{name}.{ext}",
                  detail={"size": len(raw)}, ip=request.client.host if request else "")
@@ -180,34 +218,24 @@ def replace_document(
     if doc is None or doc.status == STATUS_TRASHED:
         raise HTTPException(404, "文档不存在")
     filename = file.filename or "未命名"
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "docx"
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "pdf"
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 docx / pdf 格式（doc/wps 请先另存为 docx）")
+        raise HTTPException(400, "仅支持 PDF 格式（Word/WPS 请先另存为 PDF）")
     raw = file.file.read()
     if len(raw) > 100 * 1024 * 1024:
         raise HTTPException(400, "文件超过 100MB 上限")
-    if ext == "docx":
-        try:
-            import zipfile
-            from io import BytesIO
-            with zipfile.ZipFile(BytesIO(raw)) as z:
-                z.read("word/document.xml")
-        except Exception:
-            raise HTTPException(400, "不是有效的 docx 文件")
-    else:
-        if not raw[:5].startswith(b"%PDF-"):
-            raise HTTPException(400, "不是有效的 PDF 文件")
+    if not raw[:5].startswith(b"%PDF-"):
+        raise HTTPException(400, "不是有效的 PDF 文件")
 
     new_no = _allocate_version(db, doc)
-    work_ext = "pdf" if ext == "pdf" else "docx"
-    storage.save(f"documents/{doc_id}/versions/v{new_no}.{work_ext}", raw)
+    storage.save(f"documents/{doc_id}/versions/v{new_no}.{ext}", raw)
     db.add(DocumentVersion(document_id=doc_id, version_no=new_no,
-                          file_path=f"documents/{doc_id}/versions/v{new_no}.{work_ext}",
+                          file_path=f"documents/{doc_id}/versions/v{new_no}.{ext}",
                           file_size=len(raw), operator_id=admin.id))
     doc.ext = ext
     doc.current_version = new_no
     doc.size = len(raw)
-    doc.summary = extract_pdf_text(raw)[:200] if ext == "pdf" else extract_text(raw)[:200]
+    doc.summary = extract_pdf_text(raw)[:200]
     # 已发布文档替换后自动发布新版本，保持用户端看到最新内容。
     if doc.status == STATUS_PUBLISHED:
         doc.published_version_no = new_no
@@ -280,7 +308,7 @@ def preview_document(doc_id: int, user: User | None = Depends(get_current_user_o
     text = ""
     if v is not None:
         data = storage.read(v.file_path)
-        text = extract_pdf_text(data) if doc.ext == "pdf" else extract_text(data)
+        text = extract_pdf_text(data)
     return {"id": doc.id, "title": doc.title, "ext": doc.ext, "status": doc.status,
             "summary": doc.summary, "version": version, "text": text,
             "updated_at": doc.updated_at.isoformat()}
@@ -384,6 +412,8 @@ def update_document(doc_id: int, body: dict, admin: User = Depends(require_admin
         doc.folder_id = body["folder_id"]
     if "summary" in body:
         doc.summary = (body["summary"] or "")[:500]
+    if "tag_ids" in body:
+        doc.tag_ids = json.dumps(_valid_tag_ids(db, body["tag_ids"]))
     doc.updated_at = datetime.now()
     record_audit(db, admin, "edit", "document", doc_id, f"{doc.title}.{doc.ext}",
                  detail={"type": "meta"}, ip=request.client.host if request else "")

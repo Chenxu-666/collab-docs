@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from .api.v1 import auth, documents, library, onlyoffice, pitfalls
 from .core.config import CORS_ORIGINS
@@ -20,9 +20,23 @@ logging.basicConfig(
 )
 
 
+def _ensure_document_tag_ids():
+    """兼容旧库：documents 表若缺 tag_ids 列则自动补上（create_all 不会修改已存在的表）。"""
+    try:
+        insp = inspect(engine)
+        cols = {c["name"] for c in insp.get_columns("documents")}
+        if "tag_ids" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE documents ADD COLUMN tag_ids TEXT"))
+    except Exception:
+        # 表尚不存在或驱动差异时忽略；全新库由 create_all 直接建好完整结构
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _ensure_document_tag_ids()
     db = SessionLocal()
     try:
         seed_if_empty(db)

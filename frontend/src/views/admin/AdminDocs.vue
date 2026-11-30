@@ -30,6 +30,33 @@ const editTitle = ref('')
 const editSummary = ref('')
 const editFolder = ref<number | null>(null)
 
+// 文档标签（复用图片那套 /tags 接口，可新建并复用）
+const tags = ref<any[]>([])
+const upTagIds = ref<number[]>([])
+const newTagName = ref('')
+const editTagIds = ref<number[]>([])
+
+async function loadTags() {
+  try { tags.value = (await api.get('/tags')).data } catch { /* ignore */ }
+}
+function tagName(id: number) { return tags.value.find((t: any) => t.id === id)?.name || '' }
+function toggleTag(id: number, target: number[]) {
+  const i = target.indexOf(id)
+  if (i >= 0) target.splice(i, 1)
+  else target.push(id)
+}
+async function createTagThenSelect() {
+  const name = newTagName.value.trim()
+  if (!name) { ui.toast('请输入标签名称', 'error'); return }
+  try {
+    const { data } = await api.post('/tags', { name })
+    tags.value.push(data)
+    upTagIds.value.push(data.id)
+    newTagName.value = ''
+    ui.toast(`已新建标签「${name}」`)
+  } catch (e: any) { ui.toast(e.message, 'error') }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -41,6 +68,7 @@ async function load() {
 onMounted(async () => {
   await load()
   try { folders.value = (await api.get('/documents/folders')).data } catch { /* ignore */ }
+  loadTags()
 })
 
 function fmtSize(n: number) {
@@ -63,10 +91,12 @@ async function doUpload() {
     const fd = new FormData()
     fd.append('file', upFile.value)
     if (upFolder.value) fd.append('folder_id', upFolder.value)
+    if (upTagIds.value.length) fd.append('tag_ids', upTagIds.value.join(','))
     await api.post('/documents', fd, { timeout: 0 })
     ui.toast('上传成功（草稿状态，发布后公开）')
     showUpload.value = false
     upFile.value = null
+    upTagIds.value = []
     await load()
   } catch (e: any) { ui.toast(e.message, 'error') } finally { uploading.value = false }
 }
@@ -128,11 +158,12 @@ function openEdit(d: any) {
   editTitle.value = d.title
   editSummary.value = d.summary || ''
   editFolder.value = d.folder_id
+  editTagIds.value = [...(d.tag_ids || [])]
   showEdit.value = true
 }
 async function saveEdit() {
   try {
-    await api.patch(`/documents/${editDoc.value.id}`, { title: editTitle.value, summary: editSummary.value, folder_id: editFolder.value })
+    await api.patch(`/documents/${editDoc.value.id}`, { title: editTitle.value, summary: editSummary.value, folder_id: editFolder.value, tag_ids: editTagIds.value })
     ui.toast('已保存')
     showEdit.value = false
     await load()
@@ -174,6 +205,9 @@ async function saveEdit() {
                   <span class="file-ico">{{ d.ext.toUpperCase() }}</span>
                   <div>
                     <div style="font-weight:500">{{ d.title }}</div>
+                    <div v-if="d.tag_ids?.length" class="doc-tags">
+                      <span v-for="id in d.tag_ids" :key="id" class="tag-chip sm">{{ tagName(id) }}</span>
+                    </div>
                     <div class="hide-m" style="font-size:12px;color:var(--sub)">{{ d.owner_name || '—' }}</div>
                   </div>
                 </div>
@@ -201,7 +235,7 @@ async function saveEdit() {
       </div>
     </div>
 
-    <input ref="repInput" type="file" accept=".docx,.pdf" style="display:none" @change="onReplacePick" />
+    <input ref="repInput" type="file" accept=".pdf" style="display:none" @change="onReplacePick" />
 
     <!-- 上传 -->
     <div v-if="showUpload" class="modal-mask" @click.self="showUpload = false">
@@ -211,16 +245,31 @@ async function saveEdit() {
           <div class="up-zone" @click="fileInput?.click()">
             <span class="big"><AppIcon name="doc" :size="34" /></span>
             <div>{{ upFile ? upFile.name : '点击选择文件上传' }}</div>
-            <div class="fmt">支持 docx / pdf，单文件 ≤ 100MB</div>
+            <div class="fmt">支持 PDF，单文件 ≤ 100MB</div>
           </div>
-          <input ref="fileInput" type="file" accept=".docx,.pdf" style="display:none" @change="onPickFile" />
+          <input ref="fileInput" type="file" accept=".pdf" style="display:none" @change="onPickFile" />
           <div class="field" style="margin-top:16px">
             <label>文档分类</label>
-            <select v-model="upFolder" class="select">
-              <option value="">未分类</option>
-              <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-            </select>
-          </div>
+        <select v-model="upFolder" class="select">
+          <option value="">未分类</option>
+          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>标签（可多选，可复用）</label>
+        <div class="tag-select">
+          <button v-for="t in tags" :key="t.id" type="button" class="tag-chip"
+                  :class="{ on: upTagIds.includes(t.id) }" @click="toggleTag(t.id, upTagIds)">{{ t.name }}</button>
+          <span v-if="!tags.length" style="color:var(--muted);font-size:13px">暂无标签，可在下方新建</span>
+        </div>
+      </div>
+      <div class="field">
+        <label>新建标签</label>
+        <div style="display:flex;gap:8px">
+          <input v-model="newTagName" class="input" placeholder="如：现代简约" @keyup.enter="createTagThenSelect" />
+          <button type="button" class="btn btn-ghost" @click="createTagThenSelect">新建并选中</button>
+        </div>
+      </div>
         </div>
         <div class="modal-foot">
           <button class="btn btn-ghost" @click="showUpload = false">取消</button>
@@ -256,11 +305,18 @@ async function saveEdit() {
           <div class="field"><label>标题</label><input v-model="editTitle" class="input" /></div>
           <div class="field"><label>摘要</label><textarea v-model="editSummary" class="textarea" style="min-height:70px"></textarea></div>
           <div class="field"><label>分类</label>
-            <select v-model="editFolder" class="select">
-              <option :value="null">未分类</option>
-              <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-            </select>
-          </div>
+        <select v-model="editFolder" class="select">
+          <option :value="null">未分类</option>
+          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+        </select>
+      </div>
+      <div class="field"><label>标签</label>
+        <div class="tag-select">
+          <button v-for="t in tags" :key="t.id" type="button" class="tag-chip"
+                  :class="{ on: editTagIds.includes(t.id) }" @click="toggleTag(t.id, editTagIds)">{{ t.name }}</button>
+          <span v-if="!tags.length" style="color:var(--muted);font-size:13px">暂无标签，可在上传时新建</span>
+        </div>
+      </div>
         </div>
         <div class="modal-foot">
           <button class="btn btn-ghost" @click="showEdit = false">取消</button>
@@ -273,4 +329,9 @@ async function saveEdit() {
 
 <style scoped>
 .file-ico { width: 38px; height: 38px; border-radius: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--primary-soft); color: var(--primary); font-size: 10px; font-weight: 700; }
+.doc-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+.tag-chip { padding: 5px 13px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--sub); font-size: 13px; cursor: pointer; font-family: inherit; transition: all var(--dur) var(--ease); }
+.tag-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.tag-chip.sm { padding: 2px 9px; font-size: 12px; cursor: default; color: var(--sub); }
+.tag-select { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0; }
 </style>

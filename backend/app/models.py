@@ -61,6 +61,7 @@ class Document(Base):
     ext: Mapped[str] = mapped_column(String(10))
     folder_id: Mapped[int | None] = mapped_column(ForeignKey("folders.id"), nullable=True)
     summary: Mapped[str] = mapped_column(String(500), default="")
+    tag_ids: Mapped[str] = mapped_column(Text, default="[]")  # JSON 数组，存 Tag.id（自定义标签，复用图片标签）
     current_version: Mapped[int] = mapped_column(Integer, default=1)
     published_version_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default=STATUS_DRAFT)  # draft | published | archived | trashed
