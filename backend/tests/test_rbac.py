@@ -2,11 +2,11 @@
 
 角色仅两级：游客 / 管理员（单账号 jingjing）。
 """
-from app.services.docx import make_minimal_docx
+_MIN_PDF = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
 
 
-def _docx(name="a.docx"):
-    return {"file": (name, make_minimal_docx("RBAC 测试"), "application/octet-stream")}
+def _pdf(name="a.pdf"):
+    return {"file": (name, _MIN_PDF, "application/pdf")}
 
 
 def test_guest_list_only_published(client):
@@ -28,12 +28,12 @@ def test_guest_preview_draft_404(client, admin_headers):
 
 
 def test_guest_upload_401(client):
-    r = client.post("/api/v1/documents", files=_docx())
+    r = client.post("/api/v1/documents", files=_pdf())
     assert r.status_code == 401
 
 
 def test_admin_upload_ok(client, admin_headers):
-    r = client.post("/api/v1/documents", files=_docx("test.docx"), headers=admin_headers)
+    r = client.post("/api/v1/documents", files=_pdf("test.pdf"), headers=admin_headers)
     assert r.status_code == 200
 
 
@@ -46,7 +46,7 @@ def test_guest_cannot_manage_tags(client):
 
 def test_admin_can_permanent_delete(client, admin_headers):
     """单管理员可彻底删除回收站内容。"""
-    doc_id = client.post("/api/v1/documents", files=_docx("d.docx"), headers=admin_headers).json()["id"]
+    doc_id = client.post("/api/v1/documents", files=_pdf("d.pdf"), headers=admin_headers).json()["id"]
     client.delete(f"/api/v1/documents/{doc_id}", headers=admin_headers)
     r = client.delete(f"/api/v1/documents/{doc_id}/permanent", headers=admin_headers)
     assert r.status_code == 200

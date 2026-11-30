@@ -3,12 +3,12 @@ from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...core.deps import get_current_user_optional, require_admin, require_super_admin
-from ...core.security import sign_content_token, verify_content_token
+from ...core.security import decode_token, password_stamp_matches, sign_content_token, verify_content_token
 from ...db import get_db
 from ...models import (
     STATUS_ARCHIVED, STATUS_DRAFT, STATUS_PUBLISHED, STATUS_TRASHED,
@@ -300,27 +300,30 @@ def preview_document(doc_id: int, user: User | None = Depends(get_current_user_o
         raise HTTPException(404, "文档不存在或未发布")
     # 普通用户只能看已发布版本；管理员默认预览当前工作版本。
     version = doc.current_version if admin else (doc.published_version_no or doc.current_version)
-    v = db.execute(
-        select(DocumentVersion).where(
-            DocumentVersion.document_id == doc_id, DocumentVersion.version_no == version
-        )
-    ).scalar_one_or_none()
-    text = ""
-    if v is not None:
-        data = storage.read(v.file_path)
-        text = extract_pdf_text(data)
     return {"id": doc.id, "title": doc.title, "ext": doc.ext, "status": doc.status,
-            "summary": doc.summary, "version": version, "text": text,
+            "summary": doc.summary, "version": version,
             "updated_at": doc.updated_at.isoformat()}
 
 
 @router.get("/{doc_id}/file")
-def get_document_file(doc_id: int, user: User | None = Depends(get_current_user_optional),
+def get_document_file(doc_id: int, token: str = "",
+                      user: User | None = Depends(get_current_user_optional),
                       db: Session = Depends(get_db)):
-    """公开只读文件流：返回已发布（或管理员当前）版本的原始字节，供在线渲染。"""
+    """公开只读文件流：返回已发布（或管理员当前）版本的原始文件，支持 Range 流式在线预览。
+
+    iframe 直连不带 Authorization header，管理员通过 ?token= 传入登录令牌以识别身份。
+    """
     doc = db.get(Document, doc_id)
     if doc is None:
         raise HTTPException(404, "文档不存在")
+    if user is None and token:
+        try:
+            payload = decode_token(token)
+            u = db.get(User, int(payload["sub"]))
+            if u is not None and u.status == "active" and password_stamp_matches(payload, u.password_hash):
+                user = u
+        except Exception:
+            pass
     admin = user is not None and user.role in ("admin", "super_admin")
     if not admin and doc.status != STATUS_PUBLISHED:
         raise HTTPException(404, "文档不存在或未发布")
@@ -332,12 +335,15 @@ def get_document_file(doc_id: int, user: User | None = Depends(get_current_user_
     ).scalar_one_or_none()
     if v is None:
         raise HTTPException(404, "文件不存在")
-    data = storage.read(v.file_path)
     fext = v.file_path.rsplit(".", 1)[-1] if "." in v.file_path else "docx"
     mime = ("application/pdf" if fext == "pdf"
             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    return Response(content=data, media_type=mime,
-                    headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(f'{doc.title}.{fext}')}"})
+    try:
+        path = storage.abspath(v.file_path)
+    except FileNotFoundError:
+        raise HTTPException(404, "文件不存在")
+    return FileResponse(path, media_type=mime, filename=f"{doc.title}.{fext}",
+                        content_disposition_type="inline")
 
 
 @router.get("/{doc_id}/content")

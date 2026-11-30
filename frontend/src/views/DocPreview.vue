@@ -14,9 +14,15 @@ const loading = ref(true)
 const err = ref('')
 const renderErr = ref('')
 
-const pdfUrl = ref('')
 const docxEl = ref<HTMLElement | null>(null)
 let docxBlobUrl = ''
+
+// PDF 直连地址：iframe 流式加载（浏览器支持 Range 边下边看），管理员带登录 token，游客不带
+const fileUrl = computed(() => {
+  const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+  const token = localStorage.getItem('cd_token')
+  return `${base}/api/v1/documents/${route.params.id}/file${token ? `?token=${encodeURIComponent(token)}` : ''}`
+})
 
 async function renderDocx(blob: Blob) {
   if (!docxEl.value) return
@@ -33,20 +39,14 @@ async function renderDocx(blob: Blob) {
   }
 }
 
-function renderPdf(blob: Blob) {
-  pdfUrl.value = URL.createObjectURL(blob)
-}
-
 onMounted(async () => {
   try {
-    // 使用带登录态的 api：游客看已发布版本，管理员看当前版本
+    // 使用带登录态的 api 获取元数据：游客看已发布版本，管理员看当前版本
     const meta = (await api.get(`/documents/${route.params.id}/preview`)).data
     doc.value = meta
-    const res = await api.get(`/documents/${route.params.id}/file`, { responseType: 'blob', timeout: 0 })
-    if (meta.ext === 'pdf') {
-      renderPdf(res.data)
-    } else {
-      docxBlobUrl = URL.createObjectURL(res.data)
+    // PDF 走 iframe 直连流式加载（不在这里下载）；历史 docx 才需要拉 blob 渲染
+    if (meta.ext !== 'pdf') {
+      const res = await api.get(`/documents/${route.params.id}/file`, { responseType: 'blob', timeout: 0 })
       await renderDocx(res.data)
     }
   } catch (e: any) {
@@ -57,7 +57,6 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value)
   if (docxBlobUrl) URL.revokeObjectURL(docxBlobUrl)
 })
 </script>
@@ -80,7 +79,7 @@ onBeforeUnmount(() => {
 
       <div class="body">
         <!-- PDF 内嵌预览 -->
-        <iframe v-if="doc.ext === 'pdf'" class="pdf-frame" :src="pdfUrl" title="PDF 预览"></iframe>
+        <iframe v-if="doc.ext === 'pdf'" class="pdf-frame" :src="fileUrl" title="PDF 预览"></iframe>
 
         <!-- Word 真实排版渲染 -->
         <div v-else-if="renderErr" class="empty"><div class="big"><AppIcon name="doc" :size="40" /></div>{{ renderErr }}</div>

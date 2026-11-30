@@ -33,6 +33,13 @@ class LocalStorage:
     def read(self, rel: str) -> bytes:
         return self._path(rel).read_bytes()
 
+    def abspath(self, rel: str) -> str:
+        """返回文件的绝对路径（供 FileResponse 流式/断点传输），不存在则抛 FileNotFoundError。"""
+        p = self._path(rel)
+        if not p.exists():
+            raise FileNotFoundError(rel)
+        return str(p)
+
     def exists(self, rel: str) -> bool:
         return self._path(rel).exists()
 

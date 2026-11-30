@@ -4,13 +4,21 @@
 """
 import io
 
-from app.services.docx import make_minimal_docx
+
+def make_minimal_pdf() -> bytes:
+    """构造最小 PDF 字节（仅需 %PDF- 头通过上传校验，内容供 file 流返回）。"""
+    return (
+        b"%PDF-1.4\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n"
+        b"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+    )
 
 
-def _upload(client, headers, title="测试文档.docx", content=None):
-    data = content if content is not None else make_minimal_docx("测试内容\n第二行")
+def _upload(client, headers, title="测试文档.pdf", content=None):
+    data = content if content is not None else make_minimal_pdf()
     return client.post("/api/v1/documents",
-                       files={"file": (title, data, "application/octet-stream")},
+                       files={"file": (title, data, "application/pdf")},
                        headers=headers)
 
 
@@ -20,6 +28,7 @@ def test_upload_creates_draft(client, admin_headers):
     body = r.json()
     assert body["status"] == "draft"
     assert body["current_version"] == 1
+    assert body["ext"] == "pdf"
 
 
 def test_upload_invalid_ext_400(client, admin_headers):
@@ -108,13 +117,16 @@ def test_download_guest_401(client, admin_headers):
     assert r.status_code == 401
 
 
-def test_preview_extracts_text(client, admin_headers):
-    """公开预览返回提取的纯文本。"""
-    doc_id = _upload(client, admin_headers, content=make_minimal_docx("预算编制原则\n量价分离")).json()["id"]
+def test_preview_returns_meta(client, admin_headers):
+    """公开预览返回文档元数据（标题/版本/摘要）。"""
+    doc_id = _upload(client, admin_headers).json()["id"]
     client.post(f"/api/v1/documents/{doc_id}/publish", headers=admin_headers)
     r = client.get(f"/api/v1/documents/{doc_id}/preview")
     assert r.status_code == 200
-    assert "预算编制原则" in r.json()["text"]
+    body = r.json()
+    assert body["title"] == "测试文档"
+    assert body["ext"] == "pdf"
+    assert body["version"] == 1
 
 
 def test_update_metadata(client, admin_headers):
@@ -136,15 +148,15 @@ def test_replace_creates_new_version_and_auto_publish(client, admin_headers):
     doc_id = _upload(client, admin_headers).json()["id"]
     client.post(f"/api/v1/documents/{doc_id}/publish", headers=admin_headers)
     r = client.post(f"/api/v1/documents/{doc_id}/replace",
-                    files={"file": ("新版本.docx", make_minimal_docx("替换后的内容"), "application/octet-stream")},
+                    files={"file": ("新版本.pdf", make_minimal_pdf(), "application/pdf")},
                     headers=admin_headers)
     assert r.status_code == 200
     body = r.json()
     assert body["current_version"] == 2
     assert body["published_version_no"] == 2
-    # 游客预览看到替换后的内容
+    # 游客预览看到替换后的版本
     p = client.get(f"/api/v1/documents/{doc_id}/preview").json()
-    assert "替换后的内容" in p["text"]
+    assert p["version"] == 2
 
 
 def test_replace_invalid_ext_400(client, admin_headers):

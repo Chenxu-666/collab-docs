@@ -1,10 +1,11 @@
 """onlyoffice 模块测试：编辑器配置接口。"""
-from app.services.docx import make_minimal_docx
+
+_MIN_PDF = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
 
 
 def _upload(client, headers):
     return client.post("/api/v1/documents",
-                       files={"file": ("协同文档.docx", make_minimal_docx("协同内容"), "application/octet-stream")},
+                       files={"file": ("协同文档.pdf", _MIN_PDF, "application/pdf")},
                        headers=headers).json()["id"]
 
 
@@ -25,7 +26,7 @@ def test_editor_config_enabled(client, admin_headers, monkeypatch):
     r = client.get(f"/api/v1/onlyoffice/documents/{doc_id}/editor-config", headers=admin_headers)
     assert r.status_code == 200
     assert r.json()["available"] is True
-    assert r.json()["config"]["document"]["title"] == "协同文档.docx"
+    assert r.json()["config"]["document"]["title"] == "协同文档.pdf"
 
 
 def test_editor_config_guest_401(client):
