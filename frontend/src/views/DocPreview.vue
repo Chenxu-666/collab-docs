@@ -18,10 +18,15 @@ const docxEl = ref<HTMLElement | null>(null)
 let docxBlobUrl = ''
 
 // PDF 直连地址：iframe 流式加载（浏览器支持 Range 边下边看），管理员带登录 token，游客不带
+// preview=1 时后端优先返回转换出的 PDF（docx 文档也以 PDF 预览，渲染最稳定）
 const fileUrl = computed(() => {
   const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+  const params = new URLSearchParams()
   const token = localStorage.getItem('cd_token')
-  return `${base}/api/v1/documents/${route.params.id}/file${token ? `?token=${encodeURIComponent(token)}` : ''}`
+  if (token) params.set('token', token)
+  if (doc.value?.preview_ext === 'pdf') params.set('preview', '1')
+  const qs = params.toString()
+  return `${base}/api/v1/documents/${route.params.id}/file${qs ? `?${qs}` : ''}`
 })
 
 async function renderDocx(blob: Blob) {
@@ -46,8 +51,8 @@ onMounted(async () => {
     // 使用带登录态的 api 获取元数据：游客看已发布版本，管理员看当前版本
     const meta = (await api.get(`/documents/${route.params.id}/preview`)).data
     doc.value = meta
-    // PDF 走 iframe 直连流式加载（不在这里下载）；历史 docx 才需要拉 blob 渲染
-    if (meta.ext !== 'pdf') {
+    // PDF 走 iframe 直连流式加载；无转换 PDF 的 docx 才需要拉 blob 用 docx-preview 兜底
+    if (meta.preview_ext !== 'pdf') {
       const res = await api.get(`/documents/${route.params.id}/file`, { responseType: 'blob', timeout: 0 })
       await renderDocx(res.data)
     }
@@ -76,7 +81,7 @@ onBeforeUnmount(() => {
       <div v-else-if="err" class="pv-empty"><div class="big"><AppIcon name="doc" :size="40" /></div>{{ err }}</div>
 
       <!-- PDF 内嵌预览，占满整个内容区 -->
-      <iframe v-else-if="doc.ext === 'pdf'" class="pdf-frame" :src="fileUrl" title="PDF 预览"></iframe>
+      <iframe v-else-if="doc.preview_ext === 'pdf'" class="pdf-frame" :src="fileUrl" title="PDF 预览"></iframe>
 
       <!-- Word 真实排版渲染 -->
       <div v-else-if="renderErr" class="pv-empty"><div class="big"><AppIcon name="doc" :size="40" /></div>{{ renderErr }}</div>

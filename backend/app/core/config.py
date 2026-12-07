@@ -27,6 +27,12 @@ FILE_ROOT.mkdir(parents=True, exist_ok=True)
 
 APP_BASE_URL = _get("APP_BASE_URL", "http://localhost:8000").rstrip("/")
 
+# OnlyOffice 集成（Docker 内网地址）
+# INTERNAL_API_URL：OnlyOffice 服务器访问后端的地址（拉取源文件 / 回调）
+# ONLYOFFICE_INTERNAL_URL：后端访问 OnlyOffice 服务器的地址（格式转换 / 下载回调文件）
+INTERNAL_API_URL = _get("INTERNAL_API_URL", "http://app:8000").rstrip("/")
+ONLYOFFICE_INTERNAL_URL = _get("ONLYOFFICE_INTERNAL_URL", "http://onlyoffice:80").rstrip("/")
+
 # 唯一管理员账号（单管理员模式，用户端无需登录注册）。
 ADMIN_USERNAME = _get("ADMIN_USERNAME", "jingjing")
 ADMIN_PASSWORD = _get("ADMIN_PASSWORD", "WENjing202623")

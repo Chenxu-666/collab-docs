@@ -26,6 +26,7 @@ const router = createRouter({
         { path: 'dashboard', name: 'dashboard', component: () => import('@/views/admin/Dashboard.vue') },
         { path: 'docs', name: 'admin-docs', component: () => import('@/views/admin/AdminDocs.vue') },
         { path: 'docs/:id', name: 'admin-doc-preview', component: () => import('@/views/DocPreview.vue') },
+        { path: 'docs/:id/edit', name: 'admin-doc-edit', component: () => import('@/views/admin/DocEditor.vue') },
         { path: 'library', name: 'admin-library', component: () => import('@/views/admin/AdminLibrary.vue') },
         { path: 'pitfalls', name: 'admin-pitfalls', component: () => import('@/views/admin/AdminPitfalls.vue') },
         { path: 'recycle', name: 'recycle', component: () => import('@/views/admin/Recycle.vue') }

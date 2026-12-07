@@ -54,3 +54,18 @@ def password_stamp_matches(payload: dict, password_hash: str) -> bool:
 
 def decode_token(token: str) -> dict:
     return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+
+
+def sign_oo_token(doc_id: int, version: int, purpose: str = "content") -> str:
+    """签发短期 OnlyOffice 令牌：content=OnlyOffice 拉取源文件，callback=保存回调校验。"""
+    payload = {
+        "doc_id": doc_id,
+        "version": version,
+        "purpose": purpose,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=2),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def verify_oo_token(token: str) -> dict:
+    return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])

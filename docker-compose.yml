@@ -27,6 +27,8 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-jingjing}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-WENjing202623}
       ADMIN_NAME: ${ADMIN_NAME:-管理员}
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://app:8000}
+      ONLYOFFICE_INTERNAL_URL: ${ONLYOFFICE_INTERNAL_URL:-http://onlyoffice:80}
     volumes:
       - file_data:/app/data/files
     ports:
@@ -34,7 +36,7 @@ services:
     depends_on:
       - mysql
 
-  # 前端：Nginx 托管 dist + 反向代理 /api 到 app（同源访问）
+  # 前端：Nginx 托管 dist + 反向代理 /api 到 app、/oo 到 OnlyOffice（同源访问）
   web:
     build: ./frontend
     restart: unless-stopped
@@ -43,6 +45,18 @@ services:
     depends_on:
       - app
 
+  # OnlyOffice 文档服务（在线编辑引擎）：不对外映射端口，仅容器内网，经 web(nginx) 反代访问
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "false"
+      # 允许 OnlyOffice 访问 Docker 内网（app:8000）上的源文件，否则会拒绝拉取
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+    volumes:
+      - oo_data:/var/www/onlyoffice/Data
+
 volumes:
   mysql_data:
   file_data:
+  oo_data:

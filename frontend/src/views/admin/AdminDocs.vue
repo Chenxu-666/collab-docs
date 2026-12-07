@@ -250,6 +250,7 @@ async function saveEdit() {
               <td>
                 <div class="ops">
                   <button class="btn btn-soft btn-sm" data-tip="在线阅读文档内容（PDF 在线预览）" @click="router.push(`/admin/docs/${d.id}`)">查看</button>
+                  <button v-if="d.ext === 'docx'" class="btn btn-soft btn-sm" data-tip="网页内直接编辑 Word 正文，保存后自动生成新版本" @click="router.push(`/admin/docs/${d.id}/edit`)">编辑</button>
                   <button class="btn btn-soft btn-sm" data-tip="上传新文件替换正文，生成新版本；已发布则自动发布" @click="openReplace(d)">替换</button>
                   <button class="btn btn-ghost btn-sm" data-tip="编辑标题、摘要、分类、标签" @click="openEdit(d)">信息</button>
                   <button class="btn btn-ghost btn-sm" data-tip="查看历史版本，可回滚到旧版本" @click="openVersions(d)">版本</button>
@@ -266,7 +267,7 @@ async function saveEdit() {
       </div>
     </div>
 
-    <input ref="repInput" type="file" accept=".pdf" style="display:none" @change="onReplacePick" />
+    <input ref="repInput" type="file" accept=".docx,.pdf" style="display:none" @change="onReplacePick" />
 
     <!-- 上传 -->
     <div v-if="showUpload" class="modal-mask" @click.self="showUpload = false">
@@ -276,9 +277,9 @@ async function saveEdit() {
           <div class="up-zone" @click="fileInput?.click()">
             <span class="big"><AppIcon name="doc" :size="34" /></span>
             <div>{{ upFile ? upFile.name : '点击选择文件上传' }}</div>
-            <div class="fmt">支持 PDF，单文件 ≤ 100MB</div>
+            <div class="fmt">支持 docx / pdf，单文件 ≤ 100MB（docx 可在线编辑）</div>
           </div>
-          <input ref="fileInput" type="file" accept=".pdf" style="display:none" @change="onPickFile" />
+          <input ref="fileInput" type="file" accept=".docx,.pdf" style="display:none" @change="onPickFile" />
           <div class="field" style="margin-top:16px">
             <label>标签（自由输入，回车/逗号添加，自动复用已有）</label>
         <div class="tag-input-wrap">

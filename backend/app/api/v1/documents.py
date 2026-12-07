@@ -15,13 +15,32 @@ from ...models import (
     Document, DocumentVersion, Tag, User,
 )
 from ...services.audit import record_audit
-from ...services.docx import extract_pdf_text
+from ...services.docx import extract_pdf_text, extract_text
+from ...services.onlyoffice import convert_docx_to_pdf
 from ...storage.backend import storage
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
-# 仅支持 PDF 上传：PDF 由浏览器原生在线查看，文字/图片渲染最稳定。
-ALLOWED_EXT = {"pdf"}
+# 支持 docx / pdf：docx 可在线编辑（OnlyOffice），上传后自动转 PDF 供稳定预览。
+ALLOWED_EXT = {"docx", "pdf"}
+
+
+def _validate_docx(raw: bytes) -> None:
+    """校验 docx 是合法的 OOXML（含 word/document.xml）。"""
+    import zipfile
+    from io import BytesIO
+    try:
+        with zipfile.ZipFile(BytesIO(raw)) as z:
+            z.read("word/document.xml")
+    except Exception:
+        raise HTTPException(400, "不是有效的 docx 文件")
+
+
+def _preview_ext(doc: Document, version: int) -> str:
+    """预览使用的格式：pdf 文档恒为 pdf；docx 若有转换出的 PDF 则用 pdf，否则回退 docx。"""
+    if doc.ext == "pdf":
+        return "pdf"
+    return "pdf" if storage.exists(f"documents/{doc.id}/preview/v{version}.pdf") else "docx"
 
 
 def _parse_tag_ids(raw: str | None) -> list[int]:
@@ -168,14 +187,16 @@ def upload_document(
     if "." in filename:
         name, ext = filename.rsplit(".", 1)
     else:
-        name, ext = filename, "pdf"
+        name, ext = filename, "docx"
     ext = ext.lower()
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 PDF 格式（Word/WPS 请先另存为 PDF）")
+        raise HTTPException(400, "仅支持 docx / pdf 格式（doc/wps 请先另存为 docx）")
     raw = file.file.read()
     if len(raw) > 100 * 1024 * 1024:
         raise HTTPException(400, "文件超过 100MB 上限")
-    if not raw[:5].startswith(b"%PDF-"):
+    if ext == "docx":
+        _validate_docx(raw)
+    elif not raw[:5].startswith(b"%PDF-"):
         raise HTTPException(400, "不是有效的 PDF 文件")
 
     if folder_id is not None:
@@ -197,11 +218,19 @@ def upload_document(
                           file_path=f"documents/{doc.id}/versions/v1.{ext}",
                           file_size=len(raw), operator_id=admin.id))
 
-    doc.summary = extract_pdf_text(raw)[:200]
+    doc.summary = (extract_text(raw) if ext == "docx" else extract_pdf_text(raw))[:200]
 
     record_audit(db, admin, "upload", "document", doc.id, f"{name}.{ext}",
                  detail={"size": len(raw)}, ip=request.client.host if request else "")
     db.commit()
+
+    # 提交后转 PDF（OnlyOffice 经 content 接口读库，需已提交的版本记录）
+    if ext == "docx":
+        try:
+            pdf = convert_docx_to_pdf(doc.id, 1)
+            storage.save(f"documents/{doc.id}/preview/v1.pdf", pdf)
+        except Exception:
+            pass  # 转换失败不阻塞上传，预览回退 docx-preview
     return _doc_out(doc)
 
 
@@ -218,13 +247,15 @@ def replace_document(
     if doc is None or doc.status == STATUS_TRASHED:
         raise HTTPException(404, "文档不存在")
     filename = file.filename or "未命名"
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "pdf"
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "docx"
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 PDF 格式（Word/WPS 请先另存为 PDF）")
+        raise HTTPException(400, "仅支持 docx / pdf 格式（doc/wps 请先另存为 docx）")
     raw = file.file.read()
     if len(raw) > 100 * 1024 * 1024:
         raise HTTPException(400, "文件超过 100MB 上限")
-    if not raw[:5].startswith(b"%PDF-"):
+    if ext == "docx":
+        _validate_docx(raw)
+    elif not raw[:5].startswith(b"%PDF-"):
         raise HTTPException(400, "不是有效的 PDF 文件")
 
     new_no = _allocate_version(db, doc)
@@ -235,7 +266,7 @@ def replace_document(
     doc.ext = ext
     doc.current_version = new_no
     doc.size = len(raw)
-    doc.summary = extract_pdf_text(raw)[:200]
+    doc.summary = (extract_text(raw) if ext == "docx" else extract_pdf_text(raw))[:200]
     # 已发布文档替换后自动发布新版本，保持用户端看到最新内容。
     if doc.status == STATUS_PUBLISHED:
         doc.published_version_no = new_no
@@ -243,6 +274,13 @@ def replace_document(
     record_audit(db, admin, "replace", "document", doc_id, f"{doc.title}.{doc.ext}",
                  detail={"version": new_no}, ip=request.client.host if request else "")
     db.commit()
+
+    if ext == "docx":
+        try:
+            pdf = convert_docx_to_pdf(doc_id, new_no)
+            storage.save(f"documents/{doc_id}/preview/v{new_no}.pdf", pdf)
+        except Exception:
+            pass  # 转换失败不阻塞替换，预览回退 docx-preview
     return _doc_out(doc)
 
 
@@ -301,15 +339,15 @@ def preview_document(doc_id: int, user: User | None = Depends(get_current_user_o
     # 普通用户只能看已发布版本；管理员默认预览当前工作版本。
     version = doc.current_version if admin else (doc.published_version_no or doc.current_version)
     return {"id": doc.id, "title": doc.title, "ext": doc.ext, "status": doc.status,
-            "summary": doc.summary, "version": version,
+            "summary": doc.summary, "version": version, "preview_ext": _preview_ext(doc, version),
             "updated_at": doc.updated_at.isoformat()}
 
 
 @router.get("/{doc_id}/file")
-def get_document_file(doc_id: int, token: str = "",
+def get_document_file(doc_id: int, token: str = "", preview: int = 0,
                       user: User | None = Depends(get_current_user_optional),
                       db: Session = Depends(get_db)):
-    """公开只读文件流：返回已发布（或管理员当前）版本的原始文件，支持 Range 流式在线预览。
+    """公开只读文件流：preview=1 时优先返回转换出的 PDF（在线预览），否则返回原始文件。
 
     iframe 直连不带 Authorization header，管理员通过 ?token= 传入登录令牌以识别身份。
     """
@@ -328,6 +366,16 @@ def get_document_file(doc_id: int, token: str = "",
     if not admin and doc.status != STATUS_PUBLISHED:
         raise HTTPException(404, "文档不存在或未发布")
     version = doc.current_version if admin else (doc.published_version_no or doc.current_version)
+
+    # 预览模式：docx 若有转换出的 PDF，返回 PDF（浏览器原生流式渲染最稳定）
+    if preview and storage.exists(f"documents/{doc_id}/preview/v{version}.pdf"):
+        try:
+            path = storage.abspath(f"documents/{doc_id}/preview/v{version}.pdf")
+        except FileNotFoundError:
+            raise HTTPException(404, "文件不存在")
+        return FileResponse(path, media_type="application/pdf", filename=f"{doc.title}.pdf",
+                            content_disposition_type="inline")
+
     v = db.execute(
         select(DocumentVersion).where(
             DocumentVersion.document_id == doc_id, DocumentVersion.version_no == version

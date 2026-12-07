@@ -10,23 +10,29 @@
    ▼
 ┌─────────────┐   /api/*    ┌──────────────┐      ┌─────────────┐
 │  web (Nginx) │ ─────────► │  app (FastAPI)│ ───► │  mysql:3306 │
-│  静态 dist   │            │   :8000       │      └─────────────┘
-└─────────────┘             └──────────────┘
+│  静态 dist   │   /oo/*    │   :8000       │      └─────────────┘
+└─────────────┘ ─────────► └──────────────┘
+                        ▲
+                        │ 内网（docx→pdf 转换 / 回调文件）
+                   ┌──────────────┐
+                   │ onlyoffice   │ 在线编辑引擎（不对外映射端口）
+                   └──────────────┘
 ```
 
-- **web**：Nginx 托管前端构建产物 `dist`，并把 `/api/*` 反向代理到 `app:8000`（同源访问，前端无需跨域配置）。
-- **app**：FastAPI 后端，健康检查 `GET /api/health`，业务路由 `/api/v1/*`。
+- **web**：Nginx 托管前端构建产物 `dist`，并把 `/api/*` 反向代理到 `app:8000`、`/oo/*` 反向代理到 `onlyoffice:80`（同源访问）。
+- **app**：FastAPI 后端，健康检查 `GET /api/health`，业务路由 `/api/v1/*`，并集成 OnlyOffice 编辑/转换。
 - **mysql**：数据库，数据持久化在 `mysql_data` 卷。
-- **文档在线查看**：文档统一采用 PDF 上传，浏览器原生内嵌预览（文字/图片渲染最稳定），无需任何额外服务。
+- **onlyoffice**：在线编辑引擎（编辑 Word 正文 + docx→pdf 转换），仅在 Docker 内网通信、不对外暴露端口。
+- **文档查看/编辑**：上传支持 docx / pdf。docx 上传后自动转 PDF 供浏览器原生稳定预览，且可在网页内直接编辑（OnlyOffice）；PDF 仅支持预览。
 
 ## 二、前置要求
 
 | 项 | 要求 |
 |----|------|
-| 服务器 | Linux（Ubuntu 20.04+ / Debian / CentOS 7+），≥2C2G，≥20G 磁盘 |
+| 服务器 | Linux（Ubuntu 20.04+ / Debian / CentOS 7+），**≥2C4G**（OnlyOffice 编辑引擎需 4GB 内存），≥20G 磁盘 |
 | Docker | 20.10+ |
 | Docker Compose | v2（`docker compose` 子命令） |
-| 端口 | 开放 80（前端）、8000（后端，可关） |
+| 端口 | 开放 80（前端），8000（后端，可关）；OnlyOffice 不对外暴露端口 |
 
 ## 三、快速部署（5 步）
 
@@ -128,8 +134,9 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-- 首次构建需要几分钟（前端 `npm ci` 安装依赖 + 构建，后端 `pip install`）。
-- 启动顺序：mysql → app → web，`depends_on` 已保证；若 app 因 mysql 尚未就绪而失败，`restart: unless-stopped` 会自动重试。
+- 首次构建需要几分钟（前端 `npm ci` 安装依赖 + 构建，后端 `pip install`），并会拉取 OnlyOffice 镜像（约 4GB）。
+- 启动顺序：mysql → app → web + onlyoffice，`depends_on` 已保证；若 app 因 mysql 尚未就绪而失败，`restart: unless-stopped` 会自动重试。
+- OnlyOffice 首次启动需 1~2 分钟初始化，期间上传的 docx 可能暂时无法转 PDF（预览会回退为 docx 渲染），初始化完成后自动恢复。
 
 ### 4.5 验证
 
@@ -202,6 +209,7 @@ docker compose up -d --build   # 前后端代码/依赖变更时重新构建
 | 登录报 500 / 数据库错误 | `docker compose logs app`；确认 mysql 已就绪（`docker compose ps`） |
 | 健康检查 503 database down | mysql 未起或连接串错误，看 `docker compose logs mysql` |
 | 上传文件失败 | 确认 `file_data` 卷挂载正常、磁盘空间充足 |
+| 文档编辑打不开 / docx 转 PDF 失败 | `docker compose ps` 确认 onlyoffice 容器 Up；`docker compose logs onlyoffice` 看是否还在初始化（首次约 1~2 分钟） |
 | 前端 `npm run build` 类型报错 | 服务器 node 版本与锁文件不一致；可临时改 Dockerfile 用 `npx vite build` 跳过 typecheck |
 | 想直接访问后端调试 | 已映射 `8000:8000`，可 `curl http://IP:8000/api/health`（生产可注释掉该端口） |
 

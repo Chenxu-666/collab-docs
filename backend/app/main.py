@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
-from .api.v1 import auth, documents, library, pitfalls
+from .api.v1 import auth, documents, library, onlyoffice, pitfalls
 from .core.config import CORS_ORIGINS
 from .core.exceptions import register_exception_handlers
 from .db import Base, SessionLocal, engine
@@ -59,7 +59,7 @@ app.add_middleware(RequestLogMiddleware)
 
 register_exception_handlers(app)
 
-for r in (auth.router, documents.router, library.router, pitfalls.router):
+for r in (auth.router, documents.router, library.router, onlyoffice.router, pitfalls.router):
     app.include_router(r, prefix="/api/v1")
 
 
