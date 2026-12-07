@@ -56,16 +56,12 @@ def decode_token(token: str) -> dict:
     return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
 
 
-def sign_content_token(doc_id: int, version: int, access: str = "admin", fmt: str = "") -> str:
-    """签发短期文档内容访问令牌（供 OnlyOffice 服务器直接拉取文件，无需登录）。
-
-    fmt 可选（"docx"/"pdf"），用于指定拉取的文件格式；留空则按既有优先级。
-    """
+def sign_content_token(doc_id: int, version: int, access: str = "admin") -> str:
+    """签发短期文档内容访问令牌（供 OnlyOffice 服务器直接拉取文件，无需登录）。"""
     payload = {
         "doc_id": doc_id,
         "version": version,
         "access": access,
-        "fmt": fmt,
         "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)

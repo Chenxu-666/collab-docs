@@ -15,25 +15,13 @@ from ...models import (
     Document, DocumentVersion, Tag, User,
 )
 from ...services.audit import record_audit
-from ...services.docx import extract_pdf_text, extract_text
-from ...services.onlyoffice_convert import content_url, convert_file
+from ...services.docx import extract_pdf_text
 from ...storage.backend import storage
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
-# 支持 Word(.docx) 与 PDF：docx 作在线编辑源文件，PDF 作只读查看/发布。
-ALLOWED_EXT = {"pdf", "docx"}
-
-
-def _extract_summary(raw: bytes, ext: str) -> str:
-    """按扩展名校验文件头并返回摘要文本（前 200 字）。"""
-    if ext == "pdf":
-        if not raw[:5].startswith(b"%PDF-"):
-            raise HTTPException(400, "不是有效的 PDF 文件")
-        return extract_pdf_text(raw)[:200]
-    if not raw[:2].startswith(b"PK"):
-        raise HTTPException(400, "不是有效的 Word 文件")
-    return extract_text(raw)[:200]
+# 仅支持 PDF 上传：PDF 由浏览器原生在线查看，文字/图片渲染最稳定。
+ALLOWED_EXT = {"pdf"}
 
 
 def _parse_tag_ids(raw: str | None) -> list[int]:
@@ -183,11 +171,12 @@ def upload_document(
         name, ext = filename, "pdf"
     ext = ext.lower()
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 Word(.docx) 或 PDF 格式")
+        raise HTTPException(400, "仅支持 PDF 格式（Word/WPS 请先另存为 PDF）")
     raw = file.file.read()
     if len(raw) > 100 * 1024 * 1024:
         raise HTTPException(400, "文件超过 100MB 上限")
-    summary = _extract_summary(raw, ext)
+    if not raw[:5].startswith(b"%PDF-"):
+        raise HTTPException(400, "不是有效的 PDF 文件")
 
     if folder_id is not None:
         from ...models import Folder
@@ -208,7 +197,7 @@ def upload_document(
                           file_path=f"documents/{doc.id}/versions/v1.{ext}",
                           file_size=len(raw), operator_id=admin.id))
 
-    doc.summary = summary
+    doc.summary = extract_pdf_text(raw)[:200]
 
     record_audit(db, admin, "upload", "document", doc.id, f"{name}.{ext}",
                  detail={"size": len(raw)}, ip=request.client.host if request else "")
@@ -231,11 +220,12 @@ def replace_document(
     filename = file.filename or "未命名"
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "pdf"
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 Word(.docx) 或 PDF 格式")
+        raise HTTPException(400, "仅支持 PDF 格式（Word/WPS 请先另存为 PDF）")
     raw = file.file.read()
     if len(raw) > 100 * 1024 * 1024:
         raise HTTPException(400, "文件超过 100MB 上限")
-    summary = _extract_summary(raw, ext)
+    if not raw[:5].startswith(b"%PDF-"):
+        raise HTTPException(400, "不是有效的 PDF 文件")
 
     new_no = _allocate_version(db, doc)
     storage.save(f"documents/{doc_id}/versions/v{new_no}.{ext}", raw)
@@ -245,7 +235,7 @@ def replace_document(
     doc.ext = ext
     doc.current_version = new_no
     doc.size = len(raw)
-    doc.summary = summary
+    doc.summary = extract_pdf_text(raw)[:200]
     # 已发布文档替换后自动发布新版本，保持用户端看到最新内容。
     if doc.status == STATUS_PUBLISHED:
         doc.published_version_no = new_no
@@ -310,9 +300,7 @@ def preview_document(doc_id: int, user: User | None = Depends(get_current_user_o
         raise HTTPException(404, "文档不存在或未发布")
     # 普通用户只能看已发布版本；管理员默认预览当前工作版本。
     version = doc.current_version if admin else (doc.published_version_no or doc.current_version)
-    # 查看格式优先 pdf 快照（编辑后自动生成的只读成品），无快照则用源格式
-    view_ext = "pdf" if storage.exists(f"documents/{doc.id}/versions/v{version}.pdf") else doc.ext
-    return {"id": doc.id, "title": doc.title, "ext": view_ext, "status": doc.status,
+    return {"id": doc.id, "title": doc.title, "ext": doc.ext, "status": doc.status,
             "summary": doc.summary, "version": version,
             "updated_at": doc.updated_at.isoformat()}
 
@@ -347,15 +335,6 @@ def get_document_file(doc_id: int, token: str = "",
     ).scalar_one_or_none()
     if v is None:
         raise HTTPException(404, "文件不存在")
-    # 查看优先 pdf 快照（编辑后自动生成的只读成品），无快照则回退到版本记录的源文件
-    pdf_path = f"documents/{doc_id}/versions/v{version}.pdf"
-    if storage.exists(pdf_path):
-        try:
-            path = storage.abspath(pdf_path)
-        except FileNotFoundError:
-            raise HTTPException(404, "文件不存在")
-        return FileResponse(path, media_type="application/pdf", filename=f"{doc.title}.pdf",
-                            content_disposition_type="inline")
     fext = v.file_path.rsplit(".", 1)[-1] if "." in v.file_path else "docx"
     mime = ("application/pdf" if fext == "pdf"
             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
@@ -386,53 +365,12 @@ def get_content(doc_id: int, token: str = "", version: int | None = None,
         raise HTTPException(404, "文档不存在")
     if payload.get("access") == "published" and doc.status != STATUS_PUBLISHED:
         raise HTTPException(404, "文档不存在或未发布")
-    # 指定格式时精确返回（编辑要 docx、转换源要指定格式）
-    fmt = payload.get("fmt") or ""
-    if fmt:
-        if fmt not in ("docx", "pdf"):
-            raise HTTPException(403, "不支持的格式")
-        path = f"documents/{doc_id}/versions/v{v}.{fmt}"
-        if not storage.exists(path):
-            raise HTTPException(404, "文件不存在")
-        mime = ("application/pdf" if fmt == "pdf"
-                else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-        return Response(content=storage.read(path), media_type=mime)
     for ext in ("docx", "pdf"):
         path = f"documents/{doc_id}/versions/v{v}.{ext}"
         if storage.exists(path):
             mime = "application/pdf" if ext == "pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             return Response(content=storage.read(path), media_type=mime)
     raise HTTPException(404, "文件不存在")
-
-
-@router.post("/{doc_id}/prepare-edit")
-def prepare_edit(doc_id: int, admin: User = Depends(require_admin),
-                 db: Session = Depends(get_db), request: Request = None):
-    """确保文档存在可编辑的 docx 源：PDF 文档在此自动转为 docx（与 PDF 快照同版本并存）。
-
-    转换依赖 OnlyOffice 服务在线；失败时返回 400，前端据此提示。
-    """
-    doc = db.get(Document, doc_id)
-    if doc is None or doc.status == STATUS_TRASHED:
-        raise HTTPException(404, "文档不存在")
-    v = doc.current_version
-    docx_path = f"documents/{doc_id}/versions/v{v}.docx"
-    if storage.exists(docx_path):
-        return {"ok": True, "editable": True, "ext": "docx", "version": v}
-    pdf_path = f"documents/{doc_id}/versions/v{v}.pdf"
-    if not storage.exists(pdf_path):
-        raise HTTPException(400, "无可编辑的源文件")
-    try:
-        src_url = content_url(doc_id, v, "pdf")
-        docx_bytes = convert_file(src_url, "pdf", "docx", f"{doc.title}.pdf")
-    except Exception as e:
-        raise HTTPException(400, f"转为可编辑格式失败，请确认 OnlyOffice 服务可用：{e}")
-    storage.save(docx_path, docx_bytes)
-    record_audit(db, admin, "edit", "document", doc_id, f"{doc.title}.{doc.ext}",
-                 detail={"type": "convert_to_docx", "version": v},
-                 ip=request.client.host if request else "")
-    db.commit()
-    return {"ok": True, "editable": True, "ext": "docx", "version": v}
 
 
 @router.post("/{doc_id}/versions/{version_no}/rollback")

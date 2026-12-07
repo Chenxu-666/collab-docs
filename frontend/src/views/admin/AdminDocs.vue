@@ -200,16 +200,6 @@ async function saveEdit() {
     await load()
   } catch (e: any) { ui.toast(e.message, 'error') }
 }
-
-// 在线编辑入口：PDF 文档先转为可编辑的 docx 源（prepare-edit），再进入 OnlyOffice
-const preparingId = ref<number | null>(null)
-async function openEditor(d: any) {
-  preparingId.value = d.id
-  try {
-    await api.post(`/documents/${d.id}/prepare-edit`, null, { timeout: 0 })
-    router.push(`/admin/docs/${d.id}/edit`)
-  } catch (e: any) { ui.toast(e.message, 'error') } finally { preparingId.value = null }
-}
 </script>
 
 <template>
@@ -237,7 +227,7 @@ async function openEditor(d: any) {
       <div class="tbl-wrap">
         <table class="tbl">
           <thead>
-            <tr><th>文档</th><th class="hide-m">大小</th><th>版本</th><th>状态</th><th class="hide-m">更新时间</th><th style="width:420px">操作</th></tr>
+            <tr><th>文档</th><th class="hide-m">大小</th><th>版本</th><th>状态</th><th class="hide-m">更新时间</th><th style="width:360px">操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="d in docs" :key="d.id">
@@ -259,8 +249,7 @@ async function openEditor(d: any) {
               <td class="hide-m" style="color:var(--sub)">{{ timeOf(d.updated_at) }}</td>
               <td>
                 <div class="ops">
-                  <button class="btn btn-soft btn-sm" data-tip="在线阅读文档内容" @click="router.push(`/admin/docs/${d.id}`)">查看</button>
-                  <button class="btn btn-primary btn-sm" :disabled="preparingId === d.id" data-tip="在线编辑文档内容，PDF 会自动转为可编辑格式，保存后自动生成 PDF" @click="openEditor(d)">{{ preparingId === d.id ? '准备中…' : '编辑' }}</button>
+                  <button class="btn btn-soft btn-sm" data-tip="在线阅读文档内容（PDF 在线预览）" @click="router.push(`/admin/docs/${d.id}`)">查看</button>
                   <button class="btn btn-soft btn-sm" data-tip="上传新文件替换正文，生成新版本；已发布则自动发布" @click="openReplace(d)">替换</button>
                   <button class="btn btn-ghost btn-sm" data-tip="编辑标题、摘要、分类、标签" @click="openEdit(d)">信息</button>
                   <button class="btn btn-ghost btn-sm" data-tip="查看历史版本，可回滚到旧版本" @click="openVersions(d)">版本</button>
@@ -277,7 +266,7 @@ async function openEditor(d: any) {
       </div>
     </div>
 
-    <input ref="repInput" type="file" accept=".pdf,.docx" style="display:none" @change="onReplacePick" />
+    <input ref="repInput" type="file" accept=".pdf" style="display:none" @change="onReplacePick" />
 
     <!-- 上传 -->
     <div v-if="showUpload" class="modal-mask" @click.self="showUpload = false">
@@ -287,9 +276,9 @@ async function openEditor(d: any) {
           <div class="up-zone" @click="fileInput?.click()">
             <span class="big"><AppIcon name="doc" :size="34" /></span>
             <div>{{ upFile ? upFile.name : '点击选择文件上传' }}</div>
-            <div class="fmt">支持 Word(.docx) / PDF，单文件 ≤ 100MB</div>
+            <div class="fmt">支持 PDF，单文件 ≤ 100MB</div>
           </div>
-          <input ref="fileInput" type="file" accept=".pdf,.docx" style="display:none" @change="onPickFile" />
+          <input ref="fileInput" type="file" accept=".pdf" style="display:none" @change="onPickFile" />
           <div class="field" style="margin-top:16px">
             <label>标签（自由输入，回车/逗号添加，自动复用已有）</label>
         <div class="tag-input-wrap">
