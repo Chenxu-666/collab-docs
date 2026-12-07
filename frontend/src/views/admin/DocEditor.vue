@@ -30,12 +30,16 @@ onMounted(async () => {
   try {
     await loadScript('/oo/web-apps/apps/api/documents/api.js')
     const { data: config } = await api.get(`/onlyoffice/documents/${route.params.id}/editor-config`)
-    const DocEditor = (window as any).DocsAPI.DocEditor
+    const DocEditor = (window as any).DocsAPI?.DocEditor
+    if (!DocEditor) throw new Error('编辑器脚本未正确加载，请确认 OnlyOffice 服务已启动')
+    // 事件须通过 config.events 传入（OnlyOffice 官方用法），而非 editor.on()
+    config.events = {
+      onDocumentStateChange: (e: any) => {
+        // data: true=有未保存更改，false=已保存
+        if (e) saved.value = e.data === false
+      }
+    }
     editor = new DocEditor('oo-editor', config)
-    editor.on('documentStateChange', (e: any) => {
-      // data: 0=无更改 1=有未保存更改 2=已保存
-      if (e.data === 2) saved.value = true
-    })
     loading.value = false
   } catch (e: any) {
     err.value = e.message || '编辑器加载失败'

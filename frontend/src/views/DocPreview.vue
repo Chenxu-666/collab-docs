@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { renderAsync } from 'docx-preview'
 import api from '@/api'
@@ -32,15 +32,19 @@ const fileUrl = computed(() => {
 async function renderDocx(blob: Blob) {
   if (!docxEl.value) return
   try {
-    await renderAsync(blob, docxEl.value, undefined, {
-      className: 'docx-wrapper',
-      inWrapper: true,
-      breakPages: true,
-      ignoreLastRenderedPageBreak: false,
-      experimental: true
-    })
+    // 加 60s 超时兜底：复杂/含图 docx 渲染慢或异常时，避免界面一直停留在加载态
+    await Promise.race([
+      renderAsync(blob, docxEl.value, undefined, {
+        className: 'docx-wrapper',
+        inWrapper: true,
+        breakPages: true,
+        ignoreLastRenderedPageBreak: false,
+        experimental: true
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('render-timeout')), 60000))
+    ])
   } catch (e) {
-    renderErr.value = '该文档无法渲染，请下载后查看'
+    renderErr.value = '该文档无法在线渲染，请下载后查看'
   }
 }
 
@@ -53,14 +57,17 @@ onMounted(async () => {
     doc.value = meta
     // PDF 走 iframe 直连流式加载；无转换 PDF 的 docx 才需要拉 blob 用 docx-preview 兜底
     if (meta.preview_ext !== 'pdf') {
+      // 先结束 loading 让 docx 容器挂载到 DOM，再拉取并渲染，否则 renderDocx 拿不到 docxEl 会被跳过
+      loading.value = false
+      await nextTick()
       const res = await api.get(`/documents/${route.params.id}/file`, { responseType: 'blob', timeout: 0 })
       await renderDocx(res.data)
+      return
     }
   } catch (e: any) {
     err.value = e.message || '加载失败'
-  } finally {
-    loading.value = false
   }
+  loading.value = false
 })
 
 onBeforeUnmount(() => {

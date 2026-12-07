@@ -5,7 +5,8 @@ from ..core.config import INTERNAL_API_URL, ONLYOFFICE_INTERNAL_URL
 from ..core.security import sign_oo_token
 
 # 连接失败快速返回（OnlyOffice 未启动时不应长时间阻塞上传），读取留足转换时间
-_TIMEOUT = httpx.Timeout(connect=5.0, read=180.0, write=30.0, pool=5.0)
+# read 设为 60s：普通 docx→PDF 转换几秒内完成；避免 OnlyOffice 异常时上传接口被阻塞过久
+_TIMEOUT = httpx.Timeout(connect=5.0, read=60.0, write=30.0, pool=5.0)
 
 
 def _abs_url(url: str) -> str:
