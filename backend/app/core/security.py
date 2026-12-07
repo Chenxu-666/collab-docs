@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 
-from .config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_SECRET, ONLYOFFICE_SECRET
+from .config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_SECRET
 
 _PBKDF2_ITERATIONS = 120000
 
@@ -54,26 +54,3 @@ def password_stamp_matches(payload: dict, password_hash: str) -> bool:
 
 def decode_token(token: str) -> dict:
     return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-
-
-def sign_content_token(doc_id: int, version: int, access: str = "admin") -> str:
-    """签发短期文档内容访问令牌（供 OnlyOffice 服务器直接拉取文件，无需登录）。"""
-    payload = {
-        "doc_id": doc_id,
-        "version": version,
-        "access": access,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-
-def verify_content_token(token: str) -> dict:
-    return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-
-
-def sign_onlyoffice_payload(payload: dict) -> str:
-    return jwt.encode(payload, ONLYOFFICE_SECRET, algorithm="HS256")
-
-
-def verify_onlyoffice_payload(token: str) -> dict:
-    return jwt.decode(token, ONLYOFFICE_SECRET, algorithms=["HS256"])

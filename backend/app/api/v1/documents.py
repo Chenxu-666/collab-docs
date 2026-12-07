@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...core.deps import get_current_user_optional, require_admin, require_super_admin
-from ...core.security import decode_token, password_stamp_matches, sign_content_token, verify_content_token
+from ...core.security import decode_token, password_stamp_matches
 from ...db import get_db
 from ...models import (
     STATUS_ARCHIVED, STATUS_DRAFT, STATUS_PUBLISHED, STATUS_TRASHED,
@@ -344,33 +344,6 @@ def get_document_file(doc_id: int, token: str = "",
         raise HTTPException(404, "文件不存在")
     return FileResponse(path, media_type=mime, filename=f"{doc.title}.{fext}",
                         content_disposition_type="inline")
-
-
-@router.get("/{doc_id}/content")
-def get_content(doc_id: int, token: str = "", version: int | None = None,
-                db: Session = Depends(get_db)):
-    """OnlyOffice 服务器拉取文件（短期 token，无需登录）。"""
-    try:
-        payload = verify_content_token(token)
-    except Exception:
-        raise HTTPException(403, "无效的访问令牌")
-    if payload.get("doc_id") != doc_id:
-        raise HTTPException(403, "令牌与文档不匹配")
-    token_version = int(payload.get("version", 1))
-    if version is not None and version != token_version:
-        raise HTTPException(403, "版本与令牌不匹配")
-    v = token_version
-    doc = db.get(Document, doc_id)
-    if doc is None or doc.status == STATUS_TRASHED:
-        raise HTTPException(404, "文档不存在")
-    if payload.get("access") == "published" and doc.status != STATUS_PUBLISHED:
-        raise HTTPException(404, "文档不存在或未发布")
-    for ext in ("docx", "pdf"):
-        path = f"documents/{doc_id}/versions/v{v}.{ext}"
-        if storage.exists(path):
-            mime = "application/pdf" if ext == "pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            return Response(content=storage.read(path), media_type=mime)
-    raise HTTPException(404, "文件不存在")
 
 
 @router.post("/{doc_id}/versions/{version_no}/rollback")

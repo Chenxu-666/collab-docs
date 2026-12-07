@@ -60,7 +60,7 @@ npm run dev
 ## 在线查看文档（PDF）
 
 - 文档统一以 PDF 上传，浏览器内嵌 `<iframe>` 原生预览，文字/图片渲染稳定。
-- 无需部署 OnlyOffice；后端仍保留 OnlyOffice 协同编辑接口（可选，默认关闭）。
+- 无需任何额外服务，纯 PDF 原生预览。
 
 ## Docker 全量部署
 

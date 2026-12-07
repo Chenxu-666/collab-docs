@@ -22,8 +22,6 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       ENV: ${ENV:-prod}
       FILE_ROOT: /app/data/files
-      ONLYOFFICE_URL: ${ONLYOFFICE_URL:-}
-      ONLYOFFICE_SECRET: ${ONLYOFFICE_SECRET:-onlyoffice-shared-secret}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-jingjing}
@@ -45,20 +43,6 @@ services:
     depends_on:
       - app
 
-  # OnlyOffice 文档服务（协同编辑引擎，按需启用；未配置时前端自动降级）
-  # 轻量服务器默认不启动（镜像超 4GB、吃内存），启用方式：docker compose --profile onlyoffice up -d
-  onlyoffice:
-    image: onlyoffice/documentserver:latest
-    profiles: ["onlyoffice"]
-    restart: unless-stopped
-    environment:
-      JWT_ENABLED: "false"
-    volumes:
-      - oo_data:/var/www/onlyoffice/Data
-    ports:
-      - "8888:80"
-
 volumes:
   mysql_data:
   file_data:
-  oo_data:

@@ -25,9 +25,6 @@ JWT_EXPIRE_MINUTES = int(_get("JWT_EXPIRE_MINUTES", "10080"))
 FILE_ROOT = Path(_get("FILE_ROOT", str(BASE_DIR / "data" / "files")))
 FILE_ROOT.mkdir(parents=True, exist_ok=True)
 
-ONLYOFFICE_URL = _get("ONLYOFFICE_URL", "").rstrip("/")
-_DEV_ONLYOFFICE_SECRET = "dev-only-onlyoffice-secret-change-me-1234567890"
-ONLYOFFICE_SECRET = _get("ONLYOFFICE_SECRET", _DEV_ONLYOFFICE_SECRET)
 APP_BASE_URL = _get("APP_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # 唯一管理员账号（单管理员模式，用户端无需登录注册）。
@@ -49,8 +46,6 @@ if ENV == "prod":
         raise RuntimeError("生产环境(ENV=prod)必须通过环境变量 JWT_SECRET 设置强随机密钥")
     if len(JWT_SECRET) < 32:
         raise RuntimeError("生产环境 JWT_SECRET 长度不得少于 32 字符")
-    if ONLYOFFICE_URL and (ONLYOFFICE_SECRET == _DEV_ONLYOFFICE_SECRET or len(ONLYOFFICE_SECRET) < 32):
-        raise RuntimeError("生产环境启用 OnlyOffice 时必须设置长度不少于 32 字符的 ONLYOFFICE_SECRET")
 else:
     if JWT_SECRET == _DEV_JWT_SECRET:
         logging.getLogger("app.config").warning("JWT_SECRET 使用默认开发值，生产环境务必设置强随机密钥")
