@@ -45,14 +45,14 @@ services:
     depends_on:
       - app
 
-  # OnlyOffice 文档服务（协同编辑引擎，按需启用；未配置时前端自动降级）
-  # 轻量服务器默认不启动（镜像超 4GB、吃内存），启用方式：docker compose --profile onlyoffice up -d
+  # OnlyOffice 文档服务（在线编辑引擎，随 compose 默认启动）
+  # JWT_SECRET 必须与后端 ONLYOFFICE_SECRET 一致；浏览器访问地址由 .env 的 ONLYOFFICE_URL 配置
   onlyoffice:
     image: onlyoffice/documentserver:latest
-    profiles: ["onlyoffice"]
     restart: unless-stopped
     environment:
-      JWT_ENABLED: "false"
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_SECRET:-onlyoffice-shared-secret}
     volumes:
       - oo_data:/var/www/onlyoffice/Data
     ports:

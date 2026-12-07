@@ -22,7 +22,8 @@
 - **web**：Nginx 托管前端构建产物 `dist`，并把 `/api/*` 反向代理到 `app:8000`（同源访问，前端无需跨域配置）。
 - **app**：FastAPI 后端，健康检查 `GET /api/health`，业务路由 `/api/v1/*`。
 - **mysql**：数据库，数据持久化在 `mysql_data` 卷。
-- **文档在线查看**：文档统一采用 PDF 上传，浏览器原生内嵌预览（文字/图片渲染最稳定），无需额外服务；仅协同编辑时才需要 OnlyOffice（可选）。
+- **文档在线查看**：查看端统一优先用 PDF 内嵌 `<iframe>` 原生预览（流式加载）；无 PDF 快照的 docx 回退 docx-preview 渲染。
+- **文档在线编辑**：OnlyOffice（`onlyoffice` 服务）提供浏览器在线编辑。PDF 文档点「编辑」会先用 OnlyOffice 转换服务自动转为 docx 源，保存后回调后端自动转回 PDF 作为查看快照并生成新版本。
 
 ## 二、前置要求
 
@@ -31,7 +32,7 @@
 | 服务器 | Linux（Ubuntu 20.04+ / Debian / CentOS 7+），≥2C2G，≥20G 磁盘 |
 | Docker | 20.10+ |
 | Docker Compose | v2（`docker compose` 子命令） |
-| 端口 | 开放 80（前端）、8000（后端，可关）、8888（OnlyOffice，可选） |
+| 端口 | 开放 80（前端）、8888（OnlyOffice 编辑器，公网访问）、8000（后端，可关） |
 
 ## 三、快速部署（5 步）
 
@@ -63,7 +64,8 @@ curl http://127.0.0.1:8000/api/health   # 期望 {"status":"ok","database":"up",
 腾讯云 / 阿里云「轻量应用服务器」默认带一层**防火墙 / 安全组**，即使 Docker 服务起来了、外网也访问不到，务必先在控制台放行端口：
 
 - **80**：前端网页（**必须放行**）
-- 可选：443（HTTPS）、8888（OnlyOffice）
+- **8888**：OnlyOffice 在线编辑（启用编辑需放行）
+- 可选：443（HTTPS）
 
 入口：控制台 → 轻量应用服务器 → 你的实例 → 「防火墙」（腾讯云）/「安全组」（阿里云）→ 添加规则，放行 **TCP 80**（来源 0.0.0.0/0）。
 
@@ -122,8 +124,16 @@ cp .env.example .env
 | `JWT_SECRET` | 长度 ≥32 字符随机串，`openssl rand -base64 48` 生成 | ✅ |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_NAME` | 唯一管理员账号，默认 `jingjing / WENjing202623`，建议改强密码 | 建议 |
 | `CORS_ORIGINS` | 允许的前端域名，多个用英文逗号分隔 | ✅ |
-| `APP_BASE_URL` | 后端对外地址（`http://IP` 或域名） | 建议 |
+| `APP_BASE_URL` | 后端地址，启用 OnlyOffice 时填 `http://app:8000`（容器内网可达） | 建议 |
+| `ONLYOFFICE_URL` | 浏览器访问 OnlyOffice 编辑器的公网地址，如 `http://IP:8888` | 启用编辑必填 |
+| `ONLYOFFICE_SECRET` | OnlyOffice JWT 密钥，≥32 字符，须与 onlyoffice 服务 JWT_SECRET 一致 | 启用编辑必填 |
 | `MYSQL_PASSWORD` | 数据库密码 | 建议 |
+
+> **OnlyOffice 在线编辑三件事**（缺一不可）：
+> 1. `ONLYOFFICE_URL` 填浏览器可访问的公网地址（`http://服务器IP:8888` 或域名）；
+> 2. `APP_BASE_URL` 填 OnlyOffice 容器可达的后端地址（`http://app:8000`）；
+> 3. `ONLYOFFICE_SECRET` 与 onlyoffice 服务的 `JWT_SECRET` 保持一致（≥32 字符）。
+> 放行 8888 端口后，`docker compose up -d` 会一并启动 onlyoffice；首次启动需拉取约 1.6GB 镜像并初始化字体，需等待几分钟。
 
 > ⚠️ **唯一管理员账号**：单管理员模式下，首次启动（空库）会自动创建 `ADMIN_USERNAME`（默认 `jingjing`）账号，用户端无需登录注册、只能只读浏览。若部署后登录不上，确认 `.env` 里 `ADMIN_PASSWORD` 未被改错。
 

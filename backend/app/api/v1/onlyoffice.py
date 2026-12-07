@@ -15,6 +15,7 @@ from ...core.security import (
 from ...db import get_db
 from ...models import STATUS_PUBLISHED, STATUS_TRASHED, Document, DocumentVersion, User
 from ...services.audit import record_audit
+from ...services.onlyoffice_convert import content_url, convert_file
 from ...storage.backend import storage
 
 router = APIRouter(prefix="/onlyoffice", tags=["onlyoffice"])
@@ -26,8 +27,15 @@ def _is_editor(user: User) -> bool:
     return user.role in ("admin", "super_admin")
 
 
-def _work_ext(doc: Document) -> str:
+def _work_ext(doc: Document, for_edit: bool = False) -> str:
+    """编辑源统一 docx；查看保持文档自身格式。"""
+    if for_edit:
+        return "docx"
     return "pdf" if doc.ext == "pdf" else "docx"
+
+
+def _doc_type(ext: str) -> str:
+    return "pdf" if ext == "pdf" else "word"
 
 
 def _doc_summary(doc: Document) -> dict:
@@ -42,18 +50,20 @@ def _doc_summary(doc: Document) -> dict:
 
 def _build_config(user: User, doc: Document) -> dict:
     key = f"{doc.id}:v{doc.current_version}"
-    access = "admin" if _is_editor(user) else "published"
+    editor = _is_editor(user)
+    access = "admin" if editor else "published"
+    work_ext = _work_ext(doc, for_edit=editor)
     content_url = (
         f"{APP_BASE_URL}/api/v1/documents/{doc.id}/content"
-        f"?token={sign_content_token(doc.id, doc.current_version, access)}"
+        f"?token={sign_content_token(doc.id, doc.current_version, access, work_ext)}"
         f"&version={doc.current_version}"
     )
-    mode = "edit" if _is_editor(user) else "view"
+    mode = "edit" if editor else "view"
 
     document = {
-        "fileType": _work_ext(doc),
+        "fileType": work_ext,
         "key": key,
-        "title": f"{doc.title}.{_work_ext(doc)}",
+        "title": f"{doc.title}.{work_ext}",
         "url": content_url,
         "permissions": {
             "edit": mode == "edit",
@@ -72,7 +82,7 @@ def _build_config(user: User, doc: Document) -> dict:
     editor_config["token"] = sign_onlyoffice_payload(editor_config)
     config = {
         "document": document,
-        "documentType": "word",
+        "documentType": _doc_type(work_ext),
         "editorConfig": editor_config,
         "token": sign_onlyoffice_payload({"document": document, "editorConfig": editor_config}),
     }
@@ -189,8 +199,20 @@ async def callback(request: Request, db: Session = Depends(get_db)):
         return {"error": 1}
 
     new_no = doc.current_version + 1
-    work_ext = _work_ext(doc)
+    # 编辑源统一 docx：OnlyOffice 存回的是 docx 内容
+    work_ext = "docx"
     storage.save(f"documents/{doc_id}/versions/v{new_no}.{work_ext}", data)
+
+    # 自动把 docx 转为 pdf 作为查看快照（游客/家人继续用 iframe 流畅查看）
+    # 转换失败时降级为 docx 查看（docx-preview 渲染），不阻塞本次保存。
+    has_pdf = False
+    try:
+        src_url = content_url(doc_id, new_no, "docx")
+        pdf_bytes = convert_file(src_url, "docx", "pdf", f"{doc.title}.docx")
+        storage.save(f"documents/{doc_id}/versions/v{new_no}.pdf", pdf_bytes)
+        has_pdf = True
+    except Exception:
+        has_pdf = False
 
     # 操作者按用户 ID 解析（回调 users 为 ID 数组或对象数组），失败不影响保存。
     operator = None
@@ -205,6 +227,8 @@ async def callback(request: Request, db: Session = Depends(get_db)):
                           file_path=f"documents/{doc_id}/versions/v{new_no}.{work_ext}",
                           file_size=len(data), operator_id=operator.id if operator else None))
     doc.current_version = new_no
+    # 有 pdf 快照则保持 pdf 呈现，否则回退为 docx
+    doc.ext = "pdf" if has_pdf else "docx"
     doc.updated_at = datetime.now()
     record_audit(db, operator, "edit", "document", doc_id, f"{doc.title}.{doc.ext}",
                  detail={"version": new_no, "source": "onlyoffice"})

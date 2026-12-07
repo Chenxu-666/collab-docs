@@ -19,14 +19,16 @@ def test_editor_config_unavailable(client, admin_headers):
 
 
 def test_editor_config_enabled(client, admin_headers, monkeypatch):
-    """ONLYOFFICE 启用后编辑器配置应正常返回（title 字段）。"""
+    """ONLYOFFICE 启用后编辑器配置应正常返回（编辑源统一 docx，title 为 .docx）。"""
     from app.api.v1 import onlyoffice as oo
     monkeypatch.setattr(oo, "ONLYOFFICE_URL", "http://onlyoffice:8888")
     doc_id = _upload(client, admin_headers)
     r = client.get(f"/api/v1/onlyoffice/documents/{doc_id}/editor-config", headers=admin_headers)
     assert r.status_code == 200
     assert r.json()["available"] is True
-    assert r.json()["config"]["document"]["title"] == "协同文档.pdf"
+    assert r.json()["config"]["document"]["title"] == "协同文档.docx"
+    assert r.json()["config"]["document"]["fileType"] == "docx"
+    assert r.json()["config"]["documentType"] == "word"
 
 
 def test_editor_config_guest_401(client):
